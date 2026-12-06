@@ -1,17 +1,58 @@
 #!/usr/bin/env python3
 
+import sys
+import subprocess
+import os
+
+
+def check_dependencies():
+    try:
+        import tkinter
+    except ImportError:
+        if sys.platform.startswith("linux"):
+            subprocess.check_call(
+                ["sudo", "apt-get", "install", "-y", "python3-tk"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL)
+            os.execv(sys.executable, [sys.executable] + sys.argv)
+        else:
+            sys.exit("tkinter is unavailable on this platform")
+
+    try:
+        import pip
+    except ImportError:
+        subprocess.check_call(
+            [sys.executable, "-m", "ensurepip", "--default-pip"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL)
+
+    required_packages = []
+    for pkg in required_packages:
+        try:
+            __import__(pkg)
+        except ImportError:
+            subprocess.check_call(
+                [sys.executable, "-m", "pip", "install", pkg],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL)
+
+
+check_dependencies()
+
 import json
 import logging
-import os
 import socket
-import sys
 import threading
 import time
 import queue
 import tkinter as tk
 from tkinter import ttk, scrolledtext, messagebox
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+if getattr(sys, 'frozen', False):
+    BASE_DIR = os.path.dirname(sys.executable)
+else:
+    BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+
 LOG_FILE = os.path.join(BASE_DIR, "server_log.txt")
 DATA_FILE = os.path.join(BASE_DIR, "server_data.json")
 
@@ -44,6 +85,7 @@ def save_data():
             "group_counter": group_counter,
         }
     try:
+        os.makedirs(BASE_DIR, exist_ok=True)
         with open(DATA_FILE, "w", encoding="utf-8") as f:
             json.dump(data, f, ensure_ascii=False, indent=2)
     except Exception as e:

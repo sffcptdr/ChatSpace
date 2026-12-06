@@ -1,13 +1,55 @@
 #!/usr/bin/env python3
 
-import os
-import socket
 import sys
+import subprocess
+import os
+
+
+def check_dependencies():
+    try:
+        import tkinter
+    except ImportError:
+        if sys.platform.startswith("linux"):
+            subprocess.check_call(
+                ["sudo", "apt-get", "install", "-y", "python3-tk"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL)
+            os.execv(sys.executable, [sys.executable] + sys.argv)
+        else:
+            sys.exit("tkinter is unavailable on this platform")
+
+    try:
+        import pip
+    except ImportError:
+        subprocess.check_call(
+            [sys.executable, "-m", "ensurepip", "--default-pip"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL)
+
+    required_packages = []
+    for pkg in required_packages:
+        try:
+            __import__(pkg)
+        except ImportError:
+            subprocess.check_call(
+                [sys.executable, "-m", "pip", "install", pkg],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL)
+
+
+check_dependencies()
+
+import socket
 import threading
 import time
 import queue
 import tkinter as tk
 from tkinter import ttk, messagebox, scrolledtext, simpledialog
+
+if getattr(sys, 'frozen', False):
+    BASE_DIR = os.path.dirname(sys.executable)
+else:
+    BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
 sock = None
 PREBUF = b""
@@ -116,6 +158,8 @@ class ChatWindow:
         self.groups_info = {}
         self.online_set = set()
         self._refreshing = False
+        self.pending_friends = set()
+        self.pending_groups = {}
 
         self.root = tk.Tk()
         self.root.title(f"聊天室 - {username} @ {host}:{port}")
@@ -124,7 +168,7 @@ class ChatWindow:
         top = tk.Frame(self.root)
         top.pack(fill=tk.X, padx=8, pady=6)
         tk.Label(top, text=f"用户: {username}",
-                 font=("", 11, "bold")).pack(side=tk.LEFT)
+                 font=("TkDefaultFont", 10)).pack(side=tk.LEFT)
         ttk.Button(top, text="添加好友",
                    command=self.add_friend).pack(side=tk.RIGHT, padx=3)
         ttk.Button(top, text="创建群聊",
@@ -151,12 +195,13 @@ class ChatWindow:
         paned.add(right, weight=1)
 
         self.session_label = tk.Label(right, text="会话: 公共大厅",
-                                      anchor="w", font=("", 10, "bold"),
+                                      anchor="w", font=("TkDefaultFont", 10),
                                       fg="#003399")
         self.session_label.pack(fill=tk.X)
 
         self.chat_area = scrolledtext.ScrolledText(
-            right, state=tk.DISABLED, wrap=tk.WORD, font=("Consolas", 10))
+            right, state=tk.DISABLED, wrap=tk.WORD,
+            font=("TkDefaultFont", 10))
         self.chat_area.pack(fill=tk.BOTH, expand=True, pady=(2, 4))
         self.chat_area.tag_config("system", foreground="#888888")
         self.chat_area.tag_config("public", foreground="#000000")
@@ -168,7 +213,7 @@ class ChatWindow:
 
         bottom = tk.Frame(right)
         bottom.pack(fill=tk.X)
-        self.msg_entry = tk.Entry(bottom, font=("", 11))
+        self.msg_entry = tk.Entry(bottom, font=("TkDefaultFont", 10))
         self.msg_entry.pack(side=tk.LEFT, fill=tk.X, expand=True, ipady=4)
         self.msg_entry.bind("<Return>", lambda e: self.send_message())
         ttk.Button(bottom, text="发送",
@@ -191,7 +236,7 @@ class ChatWindow:
 
     def _build_tree(self):
         expanded = {}
-        for iid in ("public", "friends", "groups"):
+        for iid in ("public", "requests", "friends", "groups"):
             try:
                 expanded[iid] = self.tree.item(iid, "open")
             except Exception:
@@ -200,6 +245,17 @@ class ChatWindow:
         self.tree.insert("", "end", iid="root", text="会话", open=True)
         self.tree.insert("root", "end", iid="public",
                          text="公共大厅", open=True)
+        req_count = len(self.pending_friends) + len(self.pending_groups)
+        self.tree.insert("root", "end", iid="requests",
+                         text=f"待处理请求 ({req_count})",
+                         open=expanded.get("requests", True))
+        for req_f in sorted(self.pending_friends):
+            self.tree.insert("requests", "end", iid=f"req_f:{req_f}",
+                             text=f"[好友] {req_f}")
+        for gid, (_, gname) in self.pending_groups.items():
+            self.tree.insert(
+                "requests", "end", iid=f"req_g:{gid}",
+                text=f"[群邀请] {gname}")
         self.tree.insert("root", "end", iid="friends",
                          text=f"好友 ({len(self.friends_set)})",
                          open=expanded.get("friends", True))
@@ -207,7 +263,7 @@ class ChatWindow:
                          text=f"群聊 ({len(self.groups_info)})",
                          open=expanded.get("groups", True))
         for f in sorted(self.friends_set):
-            mark = "●" if f in self.online_set else "○"
+            mark = "[在线]" if f in self.online_set else "[离线]"
             self.tree.insert("friends", "end",
                              iid=f"friend:{f}", text=f"{mark} {f}")
         for gid in sorted(self.groups_info.keys(), key=lambda x: int(x)):
@@ -250,6 +306,27 @@ class ChatWindow:
             self._set_session(("friend", iid[len("friend:"):]))
         elif iid.startswith("group:"):
             self._set_session(("group", iid[len("group:"):]))
+        elif iid.startswith("req_f:"):
+            req_name = iid[len("req_f:"):]
+            ans = messagebox.askyesno(
+                "好友申请",
+                f"{req_name} 请求加你为好友，是否同意？",
+                parent=self.root)
+            send_raw(f"FACC|{req_name}" if ans else f"FDEC|{req_name}")
+            self.pending_friends.discard(req_name)
+            self._refresh_tree()
+            self._set_session(("public",))
+        elif iid.startswith("req_g:"):
+            gid = iid[len("req_g:"):]
+            inviter, gname = self.pending_groups.get(gid, ("", ""))
+            ans = messagebox.askyesno(
+                "入群邀请",
+                f"{inviter} 邀请你加入群「{gname}」，是否同意？",
+                parent=self.root)
+            send_raw(f"GACC|{gid}" if ans else f"GDEC|{gid}")
+            self.pending_groups.pop(gid, None)
+            self._refresh_tree()
+            self._set_session(("public",))
 
     def _update_header(self):
         s = self.session
@@ -258,7 +335,7 @@ class ChatWindow:
             self.invite_btn.config(state=tk.DISABLED)
             self.leave_btn.config(state=tk.DISABLED)
         elif s[0] == "friend":
-            online = "● 在线" if s[1] in self.online_set else "○ 离线"
+            online = "在线" if s[1] in self.online_set else "离线"
             title = f"会话: 与 {s[1]} 私聊 ({online})"
             self.invite_btn.config(state=tk.DISABLED)
             self.leave_btn.config(state=tk.DISABLED)
@@ -469,44 +546,18 @@ class ChatWindow:
 
         elif line.startswith("FREQ_IN|"):
             requester = line[len("FREQ_IN|"):]
-            self.root.after(0, lambda r=requester:
-                            self.handle_friend_request(r))
+            self.pending_friends.add(requester)
+            self.root.after(0, self._refresh_tree)
 
         elif line.startswith("GINVITE_IN|"):
             p = line.split("|", 3)
             if len(p) == 4:
                 gid, inviter, gname = p[1], p[2], p[3]
-                self.root.after(0, lambda g=gid, i=inviter, n=gname:
-                                self.handle_group_invite(g, i, n))
-
-    def handle_friend_request(self, requester):
-        ans = messagebox.askyesno(
-            "好友申请", f"{requester} 请求加你为好友，是否同意？",
-            parent=self.root)
-        if ans:
-            send_raw(f"FACC|{requester}")
-        else:
-            send_raw(f"FDEC|{requester}")
-
-    def handle_group_invite(self, gid, inviter, gname):
-        ans = messagebox.askyesno(
-            "入群邀请",
-            f"{inviter} 邀请你加入群「{gname}」，是否同意？",
-            parent=self.root)
-        if ans:
-            send_raw(f"GACC|{gid}")
-        else:
-            send_raw(f"GDEC|{gid}")
+                self.pending_groups[gid] = (inviter, gname)
+                self.root.after(0, self._refresh_tree)
 
     def on_close(self):
-        global sock
-        try:
-            if sock:
-                sock.close()
-        except Exception:
-            pass
         self.root.destroy()
-        os._exit(0)
 
     def run(self):
         self.root.mainloop()
