@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+  <meta charset="utf-8">
+  <title>聊天室服务端</title>
+  <link rel="stylesheet" href="admin.css">
+</head>
+
+<body>
+  <header>
+    <span id="status" class="ok">状态: 运行中</span>
+    <span id="addr"></span>
+  </header>
+  <main>
+    <aside>
+      <h2>在线用户 (<span id="count">0</span>)</h2>
+      <ul id="users"></ul>
+    </aside>
+    <section>
+      <h2>服务端日志</h2>
+      <div id="logs"></div>
+    </section>
+  </main>
+  <footer>
+    <label>系统广播:</label>
+    <input id="bcast" placeholder="输入广播内容，回车发送">
+    <button id="send">发送</button>
+  </footer>
+  <script src="admin.js"></script>
+</body>
+
+</html>

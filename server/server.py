@@ -1,58 +1,59 @@
 #!/usr/bin/env python3
 
 import sys
-import subprocess
 import os
+import subprocess
 
-
+# ========== 依赖自动检查与安装 ==========
 def check_dependencies():
-    try:
-        import tkinter
-    except ImportError:
-        if sys.platform.startswith("linux"):
-            subprocess.check_call(
-                ["sudo", "apt-get", "install", "-y", "python3-tk"],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL)
-            os.execv(sys.executable, [sys.executable] + sys.argv)
-        else:
-            sys.exit("tkinter is unavailable on this platform")
+    # 如果是打包后的 exe，直接跳过检查
+    if getattr(sys, 'frozen', False):
+        return
 
-    try:
-        import pip
-    except ImportError:
-        subprocess.check_call(
-            [sys.executable, "-m", "ensurepip", "--default-pip"],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL)
-
-    required_packages = []
-    for pkg in required_packages:
+    required = ["aiohttp", "webview"]
+    missing = []
+    for pkg in required:
         try:
             __import__(pkg)
         except ImportError:
-            subprocess.check_call(
-                [sys.executable, "-m", "pip", "install", pkg],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL)
+            missing.append(pkg)
 
+    if missing:
+        print(f"检测到缺失依赖: {', '.join(missing)}，正在自动安装...")
+        try:
+            # 静默安装缺失的包
+            subprocess.check_call(
+                [sys.executable, "-m", "pip", "install", *missing],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL
+            )
+            print("依赖安装完成，正在重新启动程序...")
+            # 安装完成后重启当前脚本以加载新模块
+            os.execv(sys.executable, [sys.executable] + sys.argv)
+        except Exception as e:
+            sys.exit(f"自动安装依赖失败，请手动执行: pip install {' '.join(missing)}\n错误信息: {e}")
 
 check_dependencies()
+# =======================================
 
+import asyncio
 import json
 import logging
-import socket
 import threading
 import time
-import queue
-import tkinter as tk
-from tkinter import ttk, scrolledtext, messagebox
+from collections import deque
+from aiohttp import web, WSMsgType
+import webview
 
-if getattr(sys, 'frozen', False):
+if getattr(sys, "frozen", False):
     BASE_DIR = os.path.dirname(sys.executable)
+    _ROOT = getattr(sys, "_MEIPASS", BASE_DIR)
 else:
     BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+    _ROOT = BASE_DIR
 
+# 指向 server/web
+SERVER_WEB = os.path.join(_ROOT, "web")
 LOG_FILE = os.path.join(BASE_DIR, "server_log.txt")
 DATA_FILE = os.path.join(BASE_DIR, "server_data.json")
 
@@ -72,9 +73,14 @@ groups = {}
 user_groups = {}
 group_counter = 0
 data_lock = threading.RLock()
-gui_queue = queue.Queue()
 
+log_buffer = deque(maxlen=2000)
+log_seq = 0
 
+app_host = "127.0.0.1"
+app_port = 9999
+
+# ---------- 持久化 ----------
 def save_data():
     with data_lock:
         data = {
@@ -91,7 +97,6 @@ def save_data():
     except Exception as e:
         logger.error(f"保存数据失败: {e}")
 
-
 def load_data():
     global group_counter
     if not os.path.exists(DATA_FILE):
@@ -106,11 +111,8 @@ def load_data():
                 for v in list(fs):
                     friends.setdefault(v, set()).add(u)
             for gid, g in data.get("groups", {}).items():
-                groups[gid] = {
-                    "name": g["name"],
-                    "owner": g["owner"],
-                    "members": set(g["members"]),
-                }
+                groups[gid] = {"name": g["name"], "owner": g["owner"],
+                               "members": set(g["members"])}
                 for m in g["members"]:
                     user_groups.setdefault(m, set()).add(gid)
             group_counter = data.get("group_counter", 0)
@@ -118,48 +120,45 @@ def load_data():
     except Exception as e:
         logger.error(f"加载数据失败: {e}")
 
-
-def send_line(sock, line):
+# ---------- 基础工具 ----------
+async def send_line(ws, line):
     try:
-        sock.sendall((line + "\n").encode("utf-8"))
+        await ws.send_str(line)
         return True
     except Exception as e:
-        logger.warning(f"sendall 失败: {e}")
+        logger.warning(f"send_str 失败: {e}")
         return False
 
-
-def send_to(name, line):
+async def send_to(name, line):
     with data_lock:
-        sock = clients.get(name)
+        ws = clients.get(name)
         slock = client_locks.get(name)
-    if not sock or not slock:
+    if not ws or not slock:
         return False
-    with slock:
-        return send_line(sock, line)
-
+    async with slock:
+        return await send_line(ws, line)
 
 def online_users():
     with data_lock:
         return sorted(clients.keys())
 
-
 def friends_of(username):
     with data_lock:
         return sorted(friends.get(username, set()))
 
-
 def push_log(text):
+    global log_seq
     logger.info(text)
-    gui_queue.put(("LOG", text))
-
+    with data_lock:
+        log_seq += 1
+        log_buffer.append((log_seq, time.strftime("%H:%M:%S"), text))
+    print(f"[{time.strftime('%H:%M:%S')}] {text}", flush=True)
 
 def build_users_line():
     return "USERS|" + ",".join(online_users())
 
-
 def build_friends_line(username):
     return "FRIENDS|" + ",".join(friends_of(username))
-
 
 def build_groups_line(username):
     with data_lock:
@@ -168,216 +167,225 @@ def build_groups_line(username):
             g = groups.get(gid)
             if g:
                 parts.append(
-                    f"{gid}:{g['name']}:{g['owner']}:{','.join(sorted(g['members']))}"
-                )
+                    f"{gid}:{g['name']}:{g['owner']}:{','.join(sorted(g['members']))}")
         return "GROUPS|" + "|".join(parts)
 
-
-def handle_client(conn, addr):
+# ---------- 聊天 WebSocket ----------
+async def handle_ws(request):
     global group_counter
+    ws = web.WebSocketResponse(heartbeat=30)
+    await ws.prepare(request)
+    addr = request.remote
     username = None
-    buf = b""
-    conn_lock = threading.Lock()
+    conn_lock = asyncio.Lock()
 
-    def reply(line):
-        with conn_lock:
-            send_line(conn, line)
+    async def reply(line):
+        async with conn_lock:
+            await send_line(ws, line)
 
     try:
-        while True:
-            data = conn.recv(4096)
-            if not data:
-                break
-            buf += data
-            while b"\n" in buf:
-                raw, buf = buf.split(b"\n", 1)
-                msg = raw.decode("utf-8", errors="ignore").strip()
-                if not msg:
-                    continue
+        async for msg in ws:
+            if msg.type != WSMsgType.TEXT:
+                continue
+            line = msg.data.strip()
+            if not line:
+                continue
 
-                if username is None:
-                    if msg.startswith("JOIN|"):
-                        name = msg[5:].strip()
-                        if not name or any(c in name for c in "|,:"):
-                            reply("SYS|用户名非法（不能包含 | , :）")
-                            continue
-                        with data_lock:
-                            if name in clients:
-                                reply("SYS|用户名已被占用")
-                                continue
-                            clients[name] = conn
+            if username is None:
+                if line.startswith("JOIN|"):
+                    name = line[5:].strip()
+                    if not name or any(c in name for c in "|,:"):
+                        await reply("SYS|用户名非法（不能包含 | , :）")
+                        continue
+                    with data_lock:
+                        taken = name in clients
+                        if not taken:
+                            clients[name] = ws
                             client_locks[name] = conn_lock
                             username = name
                             friends.setdefault(name, set())
                             user_groups.setdefault(name, set())
-                        push_log(f"用户登录 {username} from {addr}")
-                        reply(f"SYS|登录成功，欢迎 {username}！")
-                        reply(build_users_line())
-                        reply(build_friends_line(username))
-                        reply(build_groups_line(username))
-                        online_line = build_users_line()
-                        for u in online_users():
-                            send_to(u, online_line)
-                        for f in friends_of(username):
-                            send_to(f, f"SYS|好友 {username} 上线了")
-                    continue
-
-                if msg == "PING":
-                    reply("PONG")
-                    continue
-
-                if msg.startswith("FREQ|"):
-                    target = msg[5:].strip()
-                    if not target or target == username:
-                        reply("SYS|无效的好友请求")
+                    if taken:
+                        await reply("SYS|用户名已被占用")
                         continue
-                    with data_lock:
-                        if target in friends.get(username, set()):
-                            reply(f"SYS|{target} 已经是你的好友")
-                            continue
-                        if target not in clients:
-                            reply(f"SYS|用户 {target} 不在线")
-                            continue
-                        pending_requests.setdefault(target, set()).add(username)
-                    reply(f"SYS|已向 {target} 发送好友申请")
-                    send_to(target, f"FREQ_IN|{username}")
-                    push_log(f"好友申请 {username} -> {target}")
-                    continue
+                    push_log(f"用户登录 {username} from {addr}")
+                    await reply(f"SYS|登录成功，欢迎 {username}！")
+                    await reply(build_users_line())
+                    await reply(build_friends_line(username))
+                    await reply(build_groups_line(username))
+                    online_line = build_users_line()
+                    for u in online_users():
+                        await send_to(u, online_line)
+                    for f in friends_of(username):
+                        await send_to(f, f"SYS|好友 {username} 上线了")
+                continue
 
-                if msg.startswith("FACC|"):
-                    requester = msg[5:].strip()
-                    with data_lock:
-                        if requester not in pending_requests.get(username, set()):
-                            reply("SYS|没有该好友申请")
-                            continue
+            if line == "PING":
+                await reply("PONG")
+                continue
+
+            if line.startswith("FREQ|"):
+                target = line[5:].strip()
+                if not target or target == username:
+                    await reply("SYS|无效的好友请求")
+                    continue
+                with data_lock:
+                    already = target in friends.get(username, set())
+                    online = target in clients
+                    if not already and online:
+                        pending_requests.setdefault(target, set()).add(username)
+                if already:
+                    await reply(f"SYS|{target} 已经是你的好友")
+                    continue
+                if not online:
+                    await reply(f"SYS|用户 {target} 不在线")
+                    continue
+                await reply(f"SYS|已向 {target} 发送好友申请")
+                await send_to(target, f"FREQ_IN|{username}")
+                push_log(f"好友申请 {username} -> {target}")
+                continue
+
+            if line.startswith("FACC|"):
+                requester = line[5:].strip()
+                with data_lock:
+                    ok = requester in pending_requests.get(username, set())
+                    if ok:
                         pending_requests[username].discard(requester)
                         friends.setdefault(username, set()).add(requester)
                         friends.setdefault(requester, set()).add(username)
-                    save_data()
-                    reply(f"SYS|已同意 {requester} 的好友申请")
-                    send_to(requester, f"SYS|{username} 同意了你的好友申请")
-                    send_to(requester, build_friends_line(requester))
-                    reply(build_friends_line(username))
-                    push_log(f"成为好友 {username} <-> {requester}")
+                if not ok:
+                    await reply("SYS|没有该好友申请")
                     continue
+                save_data()
+                await reply(f"SYS|已同意 {requester} 的好友申请")
+                await send_to(requester, f"SYS|{username} 同意了你的好友申请")
+                await send_to(requester, build_friends_line(requester))
+                await reply(build_friends_line(username))
+                push_log(f"成为好友 {username} <-> {requester}")
+                continue
 
-                if msg.startswith("FDEC|"):
-                    requester = msg[5:].strip()
-                    with data_lock:
-                        pending_requests.get(username, set()).discard(requester)
-                    reply(f"SYS|已拒绝 {requester} 的好友申请")
-                    send_to(requester, f"SYS|{username} 拒绝了你的好友申请")
+            if line.startswith("FDEC|"):
+                requester = line[5:].strip()
+                with data_lock:
+                    pending_requests.get(username, set()).discard(requester)
+                await reply(f"SYS|已拒绝 {requester} 的好友申请")
+                await send_to(requester, f"SYS|{username} 拒绝了你的好友申请")
+                continue
+
+            if line.startswith("PRIV|"):
+                parts = line.split("|", 2)
+                if len(parts) != 3:
                     continue
-
-                if msg.startswith("PRIV|"):
-                    parts = msg.split("|", 2)
-                    if len(parts) != 3:
-                        continue
-                    target, text = parts[1].strip(), parts[2]
-                    if not text:
-                        continue
-                    with data_lock:
-                        is_friend = target in friends.get(username, set())
-                    if not is_friend:
-                        reply(f"SYS|{target} 不是你的好友，请先添加好友")
-                        continue
-                    if not send_to(target, f"PRIV|{username}|{text}"):
-                        reply(f"SYS|发送失败，{target} 不在线")
+                target, text = parts[1].strip(), parts[2]
+                if not text:
                     continue
-
-                if msg.startswith("GCREATE|"):
-                    gname = msg[8:].strip()
-                    if not gname or any(c in gname for c in "|,:"):
-                        reply("SYS|群名称非法（不能包含 | , :）")
-                        continue
-                    with data_lock:
-                        group_counter += 1
-                        gid = str(group_counter)
-                        groups[gid] = {"name": gname, "owner": username,
-                                       "members": {username}}
-                        user_groups.setdefault(username, set()).add(gid)
-                    save_data()
-                    reply(f"SYS|群「{gname}」创建成功 (ID={gid})")
-                    reply(build_groups_line(username))
-                    push_log(f"{username} 创建群 {gname}({gid})")
+                with data_lock:
+                    is_friend = target in friends.get(username, set())
+                if not is_friend:
+                    await reply(f"SYS|{target} 不是你的好友，请先添加好友")
                     continue
+                if not await send_to(target, f"PRIV|{username}|{text}"):
+                    await reply(f"SYS|发送失败，{target} 不在线")
+                continue
 
-                if msg.startswith("GINVITE|"):
-                    parts = msg.split("|", 2)
-                    if len(parts) != 3:
-                        continue
-                    gid, target = parts[1].strip(), parts[2].strip()
-                    with data_lock:
-                        g = groups.get(gid)
-                        if not g or username not in g["members"]:
-                            reply("SYS|你不能邀请，或群不存在")
-                            continue
-                        if target not in clients:
-                            reply(f"SYS|用户 {target} 不在线")
-                            continue
-                        if target in g["members"]:
-                            reply(f"SYS|{target} 已在群中")
-                            continue
+            if line.startswith("GCREATE|"):
+                gname = line[8:].strip()
+                if not gname or any(c in gname for c in "|,:"):
+                    await reply("SYS|群名称非法（不能包含 | , :）")
+                    continue
+                with data_lock:
+                    group_counter += 1
+                    gid = str(group_counter)
+                    groups[gid] = {"name": gname, "owner": username,
+                                   "members": {username}}
+                    user_groups.setdefault(username, set()).add(gid)
+                save_data()
+                await reply(f"SYS|群「{gname}」创建成功 (ID={gid})")
+                await reply(build_groups_line(username))
+                push_log(f"{username} 创建群 {gname}({gid})")
+                continue
+
+            if line.startswith("GINVITE|"):
+                parts = line.split("|", 2)
+                if len(parts) != 3:
+                    continue
+                gid, target = parts[1].strip(), parts[2].strip()
+                with data_lock:
+                    g = groups.get(gid)
+                    if not g or username not in g["members"]:
+                        err = "你不能邀请，或群不存在"
+                    elif target not in clients:
+                        err = f"用户 {target} 不在线"
+                    elif target in g["members"]:
+                        err = f"{target} 已在群中"
+                    else:
+                        err = None
                         gname = g["name"]
                         pending_group_invites.setdefault(target, {})[gid] = username
-                    reply(f"SYS|已向 {target} 发送加入群「{gname}」的邀请，等待对方确认")
-                    send_to(target, f"GINVITE_IN|{gid}|{username}|{gname}")
-                    push_log(f"{username} 邀请 {target} 加入群 {gid}（待确认）")
+                if err:
+                    await reply("SYS|" + err)
                     continue
+                await reply(f"SYS|已向 {target} 发送加入群「{gname}」的邀请，等待对方确认")
+                await send_to(target, f"GINVITE_IN|{gid}|{username}|{gname}")
+                push_log(f"{username} 邀请 {target} 加入群 {gid}（待确认）")
+                continue
 
-                if msg.startswith("GACC|"):
-                    gid = msg[5:].strip()
-                    with data_lock:
-                        inviter = pending_group_invites.get(username, {}).pop(gid, None)
-                        if inviter is None:
-                            reply("SYS|没有该入群邀请")
-                            continue
-                        g = groups.get(gid)
-                        if not g:
-                            reply("SYS|该群已不存在")
-                            continue
+            if line.startswith("GACC|"):
+                gid = line[5:].strip()
+                with data_lock:
+                    inviter = pending_group_invites.get(username, {}).pop(gid, None)
+                    g = groups.get(gid)
+                    if inviter is None:
+                        err = "没有该入群邀请"
+                    elif not g:
+                        err = "该群已不存在"
+                    elif username in g["members"]:
+                        err = f"你已在群「{g['name']}」中"
+                    else:
+                        err = None
                         gname = g["name"]
-                        if username in g["members"]:
-                            reply(f"SYS|你已在群「{gname}」中")
-                            continue
                         g["members"].add(username)
                         user_groups.setdefault(username, set()).add(gid)
                         members_snapshot = list(g["members"])
                         if not pending_group_invites.get(username):
                             pending_group_invites.pop(username, None)
-                    save_data()
-                    reply(f"SYS|你已加入群「{gname}」")
-                    reply(build_groups_line(username))
-                    send_to(inviter, f"SYS|{username} 同意加入群「{gname}」")
-                    send_to(inviter, build_groups_line(inviter))
-                    for m in members_snapshot:
-                        if m != username:
-                            send_to(m, f"SYS|{username} 加入了群「{gname}」")
-                            send_to(m, build_groups_line(m))
-                    push_log(f"{username} 同意加入群 {gid}")
+                if err:
+                    await reply("SYS|" + err)
                     continue
+                save_data()
+                await reply(f"SYS|你已加入群「{gname}」")
+                await reply(build_groups_line(username))
+                await send_to(inviter, f"SYS|{username} 同意加入群「{gname}」")
+                await send_to(inviter, build_groups_line(inviter))
+                for m in members_snapshot:
+                    if m != username:
+                        await send_to(m, f"SYS|{username} 加入了群「{gname}」")
+                        await send_to(m, build_groups_line(m))
+                push_log(f"{username} 同意加入群 {gid}")
+                continue
 
-                if msg.startswith("GDEC|"):
-                    gid = msg[5:].strip()
-                    with data_lock:
-                        inviter = pending_group_invites.get(username, {}).pop(gid, None)
-                        if inviter is None:
-                            continue
-                        gname = groups.get(gid, {}).get("name", f"#{gid}")
-                        if not pending_group_invites.get(username):
-                            pending_group_invites.pop(username, None)
-                    reply(f"SYS|你已拒绝加入群「{gname}」")
-                    send_to(inviter, f"SYS|{username} 拒绝加入群「{gname}」")
-                    push_log(f"{username} 拒绝加入群 {gid}")
+            if line.startswith("GDEC|"):
+                gid = line[5:].strip()
+                with data_lock:
+                    inviter = pending_group_invites.get(username, {}).pop(gid, None)
+                    gname = groups.get(gid, {}).get("name", f"#{gid}") if inviter else None
+                    if inviter and not pending_group_invites.get(username):
+                        pending_group_invites.pop(username, None)
+                if gname is None:
                     continue
+                await reply(f"SYS|你已拒绝加入群「{gname}」")
+                await send_to(inviter, f"SYS|{username} 拒绝加入群「{gname}」")
+                push_log(f"{username} 拒绝加入群 {gid}")
+                continue
 
-                if msg.startswith("GLEAVE|"):
-                    gid = msg[7:].strip()
-                    with data_lock:
-                        g = groups.get(gid)
-                        if not g or username not in g["members"]:
-                            reply("SYS|你不在该群中")
-                            continue
+            if line.startswith("GLEAVE|"):
+                gid = line[7:].strip()
+                with data_lock:
+                    g = groups.get(gid)
+                    if not g or username not in g["members"]:
+                        err = "你不在该群中"
+                    else:
+                        err = None
                         gname = g["name"]
                         g["members"].discard(username)
                         user_groups.get(username, set()).discard(gid)
@@ -391,43 +399,44 @@ def handle_client(conn, addr):
                                     pending_group_invites.pop(_t, None)
                         elif g["owner"] == username:
                             g["owner"] = sorted(g["members"])[0]
-                    save_data()
-                    if dissolved:
-                        reply(f"SYS|群「{gname}」已解散")
-                    else:
-                        reply(f"SYS|已退出群「{gname}」")
-                    reply(build_groups_line(username))
-                    for m in remaining:
-                        send_to(m, f"SYS|{username} 退出了群「{gname}」")
-                        send_to(m, build_groups_line(m))
-                    push_log(f"{username} 退出群 {gid}")
+                if err:
+                    await reply("SYS|" + err)
                     continue
+                save_data()
+                await reply(f"SYS|群「{gname}」已解散" if dissolved
+                            else f"SYS|已退出群「{gname}」")
+                await reply(build_groups_line(username))
+                for m in remaining:
+                    await send_to(m, f"SYS|{username} 退出了群「{gname}」")
+                    await send_to(m, build_groups_line(m))
+                push_log(f"{username} 退出群 {gid}")
+                continue
 
-                if msg.startswith("GMSG|"):
-                    parts = msg.split("|", 2)
-                    if len(parts) != 3:
-                        continue
-                    gid, text = parts[1].strip(), parts[2]
-                    if not text:
-                        continue
-                    with data_lock:
-                        g = groups.get(gid)
-                        if not g or username not in g["members"]:
-                            reply("SYS|你不在该群中")
-                            continue
-                        members = list(g["members"])
-                    for m in members:
-                        send_to(m, f"GMSG|{gid}|{username}|{text}")
-                    push_log(f"群消息 {username}: {text}")
+            if line.startswith("GMSG|"):
+                parts = line.split("|", 2)
+                if len(parts) != 3:
                     continue
+                gid, text = parts[1].strip(), parts[2]
+                if not text:
+                    continue
+                with data_lock:
+                    g = groups.get(gid)
+                    members = list(g["members"]) if g and username in g["members"] else None
+                if members is None:
+                    await reply("SYS|你不在该群中")
+                    continue
+                for m in members:
+                    await send_to(m, f"GMSG|{gid}|{username}|{text}")
+                push_log(f"群消息 {username}: {text}")
+                continue
 
-                if msg.startswith("MSG|"):
-                    text = msg[4:]
-                    if text:
-                        for u in online_users():
-                            send_to(u, f"MSG|{username}|{text}")
-                        push_log(f"公共 {username}: {text}")
-                    continue
+            if line.startswith("MSG|"):
+                text = line[4:]
+                if text:
+                    for u in online_users():
+                        await send_to(u, f"MSG|{username}|{text}")
+                    push_log(f"公共 {username}: {text}")
+                continue
 
     except Exception as e:
         logger.error(f"客户端异常 {addr}: {e}")
@@ -439,140 +448,72 @@ def handle_client(conn, addr):
             push_log(f"用户断开 {username}")
             online_line = build_users_line()
             for u in online_users():
-                send_to(u, online_line)
+                await send_to(u, online_line)
             for f in friends_of(username):
-                send_to(f, f"SYS|好友 {username} 下线了")
+                await send_to(f, f"SYS|好友 {username} 下线了")
         try:
-            conn.close()
+            await ws.close()
         except Exception:
             pass
+    return ws
 
+# ---------- 管理接口 ----------
+async def api_status(request):
+    return web.json_response({
+        "host": app_host, "port": app_port, "online": online_users(),
+    })
 
-class ServerGUI:
-    def __init__(self):
-        self._last_users = []
-        self.srv_socket = None
+async def api_logs(request):
+    try:
+        since = int(request.query.get("since", 0))
+    except ValueError:
+        since = 0
+    with data_lock:
+        lines = [{"seq": s, "time": t, "text": txt}
+                 for s, t, txt in log_buffer if s > since]
+        return web.json_response({"seq": log_seq, "lines": lines})
 
-        self.root = tk.Tk()
-        self.root.title("聊天室服务端")
-        self.root.geometry("900x600")
+async def api_broadcast(request):
+    try:
+        data = await request.json()
+    except Exception:
+        return web.json_response({"ok": False, "error": "bad json"}, status=400)
+    text = (data.get("text") or "").strip()
+    if not text:
+        return web.json_response({"ok": False, "error": "empty"}, status=400)
+    for u in online_users():
+        await send_to(u, f"SYS|[服务端广播] {text}")
+    push_log(f"广播: {text}")
+    return web.json_response({"ok": True})
 
-        top = tk.Frame(self.root)
-        top.pack(fill=tk.X, padx=8, pady=6)
-        tk.Label(top, text="监听地址:").pack(side=tk.LEFT)
-        self.host_entry = tk.Entry(top, width=14)
-        self.host_entry.insert(0, "127.0.0.1")
-        self.host_entry.pack(side=tk.LEFT, padx=(2, 8))
-        tk.Label(top, text="端口:").pack(side=tk.LEFT)
-        self.port_entry = tk.Entry(top, width=8)
-        self.port_entry.insert(0, "9999")
-        self.port_entry.pack(side=tk.LEFT, padx=(2, 8))
-        self.start_btn = ttk.Button(top, text="启动服务", command=self.start_server)
-        self.start_btn.pack(side=tk.LEFT, padx=4)
-        self.status_label = tk.Label(top, text="状态: 未启动", fg="#aa0000")
-        self.status_label.pack(side=tk.LEFT, padx=12)
-
-        paned = ttk.PanedWindow(self.root, orient=tk.HORIZONTAL)
-        paned.pack(fill=tk.BOTH, expand=True, padx=8, pady=(0, 6))
-
-        left = tk.Frame(paned, width=200)
-        paned.add(left, weight=0)
-        tk.Label(left, text="在线用户", font=("", 10, "bold")).pack(anchor="w")
-        self.user_list = tk.Listbox(left)
-        self.user_list.pack(fill=tk.BOTH, expand=True)
-
-        right = tk.Frame(paned)
-        paned.add(right, weight=1)
-        tk.Label(right, text="服务端日志", font=("", 10, "bold")).pack(anchor="w")
-        self.log_area = scrolledtext.ScrolledText(
-            right, state=tk.DISABLED, wrap=tk.WORD, font=("Consolas", 9))
-        self.log_area.pack(fill=tk.BOTH, expand=True)
-
-        bottom = tk.Frame(self.root)
-        bottom.pack(fill=tk.X, padx=8, pady=(0, 8))
-        tk.Label(bottom, text="系统广播:").pack(side=tk.LEFT)
-        self.bcast_entry = tk.Entry(bottom, font=("", 11))
-        self.bcast_entry.pack(side=tk.LEFT, fill=tk.X, expand=True,
-                              padx=(6, 6), ipady=3)
-        self.bcast_entry.bind("<Return>", lambda e: self.send_broadcast())
-        ttk.Button(bottom, text="发送", command=self.send_broadcast).pack(side=tk.RIGHT)
-
-        self.root.after(150, self.poll)
-
-    def log(self, text):
-        self.log_area.config(state=tk.NORMAL)
-        self.log_area.insert(tk.END, f"[{time.strftime('%H:%M:%S')}] {text}\n")
-        self.log_area.see(tk.END)
-        self.log_area.config(state=tk.DISABLED)
-
-    def start_server(self):
-        host = self.host_entry.get().strip() or "127.0.0.1"
-        try:
-            port = int(self.port_entry.get().strip())
-        except ValueError:
-            messagebox.showerror("错误", "端口必须是数字")
-            return
-        self.host_entry.config(state=tk.DISABLED)
-        self.port_entry.config(state=tk.DISABLED)
-        self.start_btn.config(state=tk.DISABLED)
-        threading.Thread(target=self._server_main,
-                         args=(host, port), daemon=True).start()
-
-    def _server_main(self, host, port):
-        try:
-            self.srv_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            self.srv_socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-            self.srv_socket.bind((host, port))
-            self.srv_socket.listen(50)
-            gui_queue.put(("LOG", f"服务端已启动，监听 {host}:{port}"))
-            gui_queue.put(("STATUS", ("运行中", "#00aa00")))
-            while True:
-                conn, addr = self.srv_socket.accept()
-                gui_queue.put(("LOG", f"[新连接] {addr}"))
-                threading.Thread(target=handle_client,
-                                 args=(conn, addr), daemon=True).start()
-        except Exception as e:
-            gui_queue.put(("LOG", f"服务端异常: {e}"))
-            gui_queue.put(("STATUS", ("已停止", "#aa0000")))
-
-    def send_broadcast(self):
-        text = self.bcast_entry.get().strip()
-        if not text:
-            return
-        for u in online_users():
-            send_to(u, f"SYS|[服务端广播] {text}")
-        self.log(f"广播: {text}")
-        self.bcast_entry.delete(0, tk.END)
-
-    def poll(self):
-        try:
-            while True:
-                kind, data = gui_queue.get_nowait()
-                if kind == "LOG":
-                    self.log(data)
-                elif kind == "STATUS":
-                    text, color = data
-                    self.status_label.config(text=f"状态: {text}", fg=color)
-        except queue.Empty:
-            pass
-
-        users = online_users()
-        if users != self._last_users:
-            self._last_users = users
-            self.user_list.delete(0, tk.END)
-            for u in users:
-                self.user_list.insert(tk.END, u)
-
-        self.root.after(150, self.poll)
-
-    def run(self):
-        self.root.mainloop()
-
-
+# ---------- 启动 ----------
 def main():
+    global app_host, app_port
     load_data()
-    ServerGUI().run()
+    app_host = sys.argv[1] if len(sys.argv) > 1 else "127.0.0.1"
+    app_port = int(sys.argv[2]) if len(sys.argv) > 2 else 9999
 
+    if not os.path.isfile(os.path.join(SERVER_WEB, "index.html")):
+        sys.exit(f"缺少 {SERVER_WEB}/index.html")
+
+    app = web.Application()
+    app.router.add_get("/ws", handle_ws)
+    app.router.add_get("/api/status", api_status)
+    app.router.add_get("/api/logs", api_logs)
+    app.router.add_post("/api/broadcast", api_broadcast)
+    app.router.add_get("/admin", lambda r: web.HTTPFound("/admin/"))
+    app.router.add_static("/admin/", SERVER_WEB)
+
+    def run_srv():
+        web.run_app(app, host=app_host, port=app_port, print=None)
+
+    threading.Thread(target=run_srv, daemon=True).start()
+    time.sleep(0.8)
+
+    webview.create_window(
+        "聊天室服务端", f"http://127.0.0.1:{app_port}/admin/",
+        width=900, height=600, resizable=True)
+    webview.start()
 
 if __name__ == "__main__":
     main()

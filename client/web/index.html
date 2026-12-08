@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>聊天室</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+
+    <div id="login-view" class="view">
+        <form id="login-form">
+            <h1>登录 - 聊天室</h1>
+            <label>用户名<input id="username" autocomplete="off" autofocus></label>
+            <label>服务器<input id="host" value="127.0.0.1"></label>
+            <label>端口<input id="port" value="9999"></label>
+            <button type="submit">登 录</button>
+            <div id="login-error" class="error"></div>
+        </form>
+    </div>
+
+    <div id="chat-view" class="view hidden">
+        <header>
+            <span id="me-label"></span>
+            <div class="actions">
+                <button id="btn-add-friend" type="button">添加好友</button>
+                <button id="btn-create-group" type="button">创建群聊</button>
+                <button id="btn-invite" type="button" disabled>邀请入群</button>
+                <button id="btn-leave" type="button" disabled>退出群聊</button>
+            </div>
+        </header>
+        <main>
+            <aside id="tree"></aside>
+            <section id="chat">
+                <div id="session-label">会话: 公共大厅</div>
+                <div id="messages"></div>
+                <form id="send-form">
+                    <input id="msg-input" autocomplete="off" placeholder="输入消息，回车发送">
+                    <button type="submit">发送</button>
+                </form>
+            </section>
+        </main>
+    </div>
+
+    <script src="app.js"></script>
+</body>
+
+</html>

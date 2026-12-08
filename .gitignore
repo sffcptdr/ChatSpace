@@ -4,3 +4,5 @@
 !*.html
 !*.js
 !*.css
+!build.bat
+!requirements.txt
