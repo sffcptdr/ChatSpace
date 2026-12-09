@@ -1,40 +1,40 @@
-#!/usr/bin/env python3
-
 import sys
 import os
 import subprocess
 
-# ========== 依赖自动检查与安装 ==========
 def check_dependencies():
-    # 如果是打包后的 exe，直接跳过检查
     if getattr(sys, 'frozen', False):
         return
 
-    required = ["aiohttp", "webview"]
+    required = {
+        "aiohttp": "aiohttp",
+        "pywebview": "webview" 
+    }
+    
     missing = []
-    for pkg in required:
+    for pkg, mod_name in required.items():
         try:
-            __import__(pkg)
+            __import__(mod_name)
         except ImportError:
             missing.append(pkg)
 
     if missing:
         print(f"检测到缺失依赖: {', '.join(missing)}，正在自动安装...")
+        print("这可能需要几分钟，请耐心等待...")
         try:
-            # 静默安装缺失的包
             subprocess.check_call(
-                [sys.executable, "-m", "pip", "install", *missing],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL
+                [sys.executable, "-m", "pip", "install", "--only-binary", ":all:", *missing]
             )
-            print("依赖安装完成，正在重新启动程序...")
-            # 安装完成后重启当前脚本以加载新模块
-            os.execv(sys.executable, [sys.executable] + sys.argv)
+            print("\n依赖安装完成！请手动重新运行程序。")
+            input("按回车键退出...")
+            sys.exit(0)
         except Exception as e:
-            sys.exit(f"自动安装依赖失败，请手动执行: pip install {' '.join(missing)}\n错误信息: {e}")
+            print(f"\n自动安装失败: {e}")
+            print(f"请手动在终端执行: pip install {' '.join(missing)}")
+            input("按回车键退出...")
+            sys.exit(1)
 
 check_dependencies()
-# =======================================
 
 import asyncio
 import json
@@ -52,10 +52,10 @@ else:
     BASE_DIR = os.path.dirname(os.path.abspath(__file__))
     _ROOT = BASE_DIR
 
-# 指向 server/web
 SERVER_WEB = os.path.join(_ROOT, "web")
-LOG_FILE = os.path.join(BASE_DIR, "server_log.txt")
-DATA_FILE = os.path.join(BASE_DIR, "server_data.json")
+ROOT_DIR = os.path.dirname(BASE_DIR)
+LOG_FILE = os.path.join(ROOT_DIR, "server_log.txt")
+DATA_FILE = os.path.join(ROOT_DIR, "server_data.json")
 
 logger = logging.getLogger("srv")
 logger.setLevel(logging.INFO)
@@ -80,7 +80,6 @@ log_seq = 0
 app_host = "127.0.0.1"
 app_port = 9999
 
-# ---------- 持久化 ----------
 def save_data():
     with data_lock:
         data = {
@@ -91,7 +90,7 @@ def save_data():
             "group_counter": group_counter,
         }
     try:
-        os.makedirs(BASE_DIR, exist_ok=True)
+        os.makedirs(ROOT_DIR, exist_ok=True)
         with open(DATA_FILE, "w", encoding="utf-8") as f:
             json.dump(data, f, ensure_ascii=False, indent=2)
     except Exception as e:
@@ -120,7 +119,7 @@ def load_data():
     except Exception as e:
         logger.error(f"加载数据失败: {e}")
 
-# ---------- 基础工具 ----------
+
 async def send_line(ws, line):
     try:
         await ws.send_str(line)
@@ -170,7 +169,6 @@ def build_groups_line(username):
                     f"{gid}:{g['name']}:{g['owner']}:{','.join(sorted(g['members']))}")
         return "GROUPS|" + "|".join(parts)
 
-# ---------- 聊天 WebSocket ----------
 async def handle_ws(request):
     global group_counter
     ws = web.WebSocketResponse(heartbeat=30)
@@ -457,7 +455,6 @@ async def handle_ws(request):
             pass
     return ws
 
-# ---------- 管理接口 ----------
 async def api_status(request):
     return web.json_response({
         "host": app_host, "port": app_port, "online": online_users(),
@@ -486,7 +483,6 @@ async def api_broadcast(request):
     push_log(f"广播: {text}")
     return web.json_response({"ok": True})
 
-# ---------- 启动 ----------
 def main():
     global app_host, app_port
     load_data()
@@ -501,7 +497,13 @@ def main():
     app.router.add_get("/api/status", api_status)
     app.router.add_get("/api/logs", api_logs)
     app.router.add_post("/api/broadcast", api_broadcast)
+    
     app.router.add_get("/admin", lambda r: web.HTTPFound("/admin/"))
+    
+    async def admin_index(request):
+        return web.FileResponse(os.path.join(SERVER_WEB, "index.html"))
+    app.router.add_get("/admin/", admin_index)
+    
     app.router.add_static("/admin/", SERVER_WEB)
 
     def run_srv():

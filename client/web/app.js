@@ -15,8 +15,6 @@ const pendingGroups = {};
 
 const $ = (id) => document.getElementById(id);
 
-/* ---------- 工具 ---------- */
-
 function splitN(s, sep, n) {
     const out = [];
     let idx = 0;
@@ -46,8 +44,6 @@ function send(line) {
     if (ws && ws.readyState === WebSocket.OPEN) ws.send(line);
 }
 
-/* ---------- 登录 ---------- */
-
 const isFile = location.protocol === "file:";
 $("host").value = isFile ? "127.0.0.1" : (location.hostname || "127.0.0.1");
 $("port").value = isFile ? "9999" : (location.port || "9999");
@@ -72,7 +68,7 @@ $("login-form").addEventListener("submit", (e) => {
 function connect(u, h, p) {
     username = u;
     loggedIn = false;
-    const proto = "ws"; // 客户端统一走本地明文 ws
+    const proto = "ws";
     const url = `${proto}://${h}:${p}/ws`;
     try {
         ws = new WebSocket(url);
@@ -130,8 +126,6 @@ function stopPing() {
     if (pingTimer) { clearInterval(pingTimer); pingTimer = null; }
 }
 
-/* ---------- 会话与消息缓冲 ---------- */
-
 function appendToSession(s, text, tag) {
     const key = sessionKey(s);
     const line = `[${timeStr()}] ${text}`;
@@ -183,8 +177,6 @@ function updateHeader() {
         invite.disabled = false; leave.disabled = false;
     }
 }
-
-/* ---------- 会话树 ---------- */
 
 function renderTree() {
     const tree = $("tree");
@@ -253,8 +245,6 @@ function handleGroupInvite(gid) {
     setSession({ type: "public" });
 }
 
-/* ---------- 发送消息 ---------- */
-
 $("send-form").addEventListener("submit", (e) => {
     e.preventDefault();
     sendMessage();
@@ -275,8 +265,6 @@ function sendMessage() {
     }
     input.value = "";
 }
-
-/* ---------- 顶部按钮 ---------- */
 
 $("btn-add-friend").addEventListener("click", () => {
     const name = prompt("输入对方用户名:");
@@ -303,8 +291,6 @@ $("btn-leave").addEventListener("click", () => {
         setSession({ type: "public" });
     }
 });
-
-/* ---------- 协议处理 ---------- */
 
 function handleLine(line) {
     if (line.startsWith("MSG|")) {
