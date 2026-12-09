@@ -36,7 +36,7 @@ The server not only handles the underlying WebSocket communication and business 
 
 ## Quick Start
 
-### 1. Run from Source
+### Run from Source
 
 **Start the Server:**
 ```bash
@@ -47,12 +47,3 @@ python server/server.py
 ```bash
 python client/client.py
 ```
-
-### 2. Build Standalone Executables (Windows)
-
-To package the application into standalone `.exe` files (no Python environment required for users), simply run the provided batch script:
-
-```bash
-build.bat
-```
-This will generate `ChatServer.exe` and `ChatClient.exe` in the root directory.
