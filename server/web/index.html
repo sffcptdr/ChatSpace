@@ -9,8 +9,13 @@
 
 <body>
   <header>
-    <span id="status" class="ok">状态: 运行中</span>
-    <span id="addr"></span>
+    <div>
+      <span id="status" class="ok">状态: 运行中</span>
+      <span id="addr"></span>
+    </div>
+    <div>
+      <button id="btn-config" class="btn">网络设置</button>
+    </div>
   </header>
   <main>
     <aside>
@@ -27,6 +32,20 @@
     <input id="bcast" placeholder="输入广播内容，回车发送">
     <button id="send">发送</button>
   </footer>
+
+  <div id="config-modal" class="modal hidden">
+    <div class="modal-content">
+      <h3>网络设置</h3>
+      <p>修改后需要重启服务端程序才能生效。监听 IP 填写 <b>0.0.0.0</b> 可允许局域网连接。</p>
+      <label>监听 IP:<input id="cfg-host" placeholder="0.0.0.0"></label>
+      <label>监听端口:<input id="cfg-port" type="number" placeholder="9999"></label>
+      <div class="modal-actions">
+        <button id="btn-save-config">保存</button>
+        <button id="btn-close-config">关闭</button>
+      </div>
+    </div>
+  </div>
+
   <script src="admin.js"></script>
 </body>
 

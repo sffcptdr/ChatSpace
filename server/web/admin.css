@@ -33,6 +33,7 @@ header {
 
 #addr {
     color: #667;
+    margin-left: 10px;
 }
 
 main {
@@ -120,4 +121,98 @@ footer {
 
 #send:hover {
     background: #245cc0;
+}
+
+.btn {
+    padding: 5px 10px;
+    border: 1px solid #ccd;
+    background: #fff;
+    border-radius: 4px;
+    cursor: pointer;
+}
+
+.btn:hover {
+    background: #f0f4ff;
+}
+
+.modal {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100vw;
+    height: 100vh;
+    background: rgba(0, 0, 0, 0.5);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 1000;
+}
+
+.modal.hidden {
+    display: none;
+}
+
+.modal-content {
+    background: #fff;
+    padding: 20px;
+    border-radius: 8px;
+    width: 320px;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+}
+
+.modal-content h3 {
+    margin-top: 0;
+}
+
+.modal-content p {
+    color: #666;
+    font-size: 12px;
+    margin-bottom: 15px;
+    line-height: 1.4;
+}
+
+.modal-content label {
+    display: block;
+    margin-bottom: 12px;
+    font-size: 14px;
+}
+
+.modal-content input {
+    width: 100%;
+    padding: 6px;
+    margin-top: 4px;
+    border: 1px solid #ccd;
+    border-radius: 4px;
+}
+
+.modal-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 15px;
+}
+
+.modal-actions button {
+    padding: 6px 14px;
+    border: 0;
+    border-radius: 4px;
+    cursor: pointer;
+}
+
+#btn-save-config {
+    background: #2d6cdf;
+    color: #fff;
+}
+
+#btn-save-config:hover {
+    background: #245cc0;
+}
+
+#btn-close-config {
+    background: #e0e0e0;
+    color: #333;
+}
+
+#btn-close-config:hover {
+    background: #d0d0d0;
 }

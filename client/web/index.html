@@ -3,13 +3,11 @@
 
 <head>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>聊天室</title>
     <link rel="stylesheet" href="style.css">
 </head>
 
 <body>
-
     <div id="login-view" class="view">
         <form id="login-form">
             <h1>登录 - 聊天室</h1>
@@ -28,6 +26,7 @@
                 <button id="btn-add-friend" type="button">添加好友</button>
                 <button id="btn-create-group" type="button">创建群聊</button>
                 <button id="btn-invite" type="button" disabled>邀请入群</button>
+                <button id="btn-group-manage" type="button" disabled>群信息</button>
                 <button id="btn-leave" type="button" disabled>退出群聊</button>
             </div>
         </header>
@@ -35,6 +34,9 @@
             <aside id="tree"></aside>
             <section id="chat">
                 <div id="session-label">会话: 公共大厅</div>
+                <div id="group-notice-bar" class="hidden">
+                    <span id="group-notice-text"></span>
+                </div>
                 <div id="messages"></div>
                 <form id="send-form">
                     <input id="msg-input" autocomplete="off" placeholder="输入消息，回车发送">
@@ -42,6 +44,61 @@
                 </form>
             </section>
         </main>
+    </div>
+
+    <div id="group-modal" class="modal hidden">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3>群信息</h3>
+            </div>
+
+            <div class="modal-body">
+                <div class="notice-edit-area">
+                    <label style="font-weight: bold; margin-bottom: 5px; display: block;">群公告:</label>
+                    <div style="display: flex; gap: 5px;">
+                        <input id="input-notice" type="text" style="flex: 1; padding: 5px;" placeholder="输入群公告...">
+                        <button id="btn-save-notice" type="button" style="padding: 5px 10px;">保存</button>
+                    </div>
+                </div>
+
+                <div class="perm-settings" id="perm-settings-area">
+                    <label>邀请权限:
+                        <select id="perm-add">
+                            <option value="all">任何人</option>
+                            <option value="admin">仅群主/管理员</option>
+                            <option value="owner">仅群主</option>
+                        </select>
+                    </label>
+                    <label>踢人权限:
+                        <select id="perm-kick">
+                            <option value="admin">仅群主/管理员</option>
+                            <option value="owner">仅群主</option>
+                        </select>
+                    </label>
+                    <button id="btn-save-perm" type="button" style="padding: 4px 10px;">保存权限</button>
+                </div>
+
+                <div id="pending-kicks-area" class="hidden"></div>
+
+                <div id="member-list"></div>
+            </div>
+
+            <div class="modal-footer">
+                <button id="btn-close-group-modal" type="button" class="btn-secondary">关闭</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="custom-dialog" class="modal hidden">
+        <div class="dialog-box">
+            <div class="dialog-title" id="dialog-title">提示</div>
+            <div class="dialog-message" id="dialog-message"></div>
+            <input type="text" id="dialog-input" class="hidden">
+            <div class="dialog-buttons">
+                <button id="dialog-btn-cancel" class="btn-cancel" type="button">取消</button>
+                <button id="dialog-btn-ok" class="btn-ok" type="button">确定</button>
+            </div>
+        </div>
     </div>
 
     <script src="app.js"></script>

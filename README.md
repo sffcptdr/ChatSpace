@@ -42,6 +42,7 @@ The server not only handles the underlying WebSocket communication and business 
 ChatSpace/
 ├── server/
 │   ├── server.py         # 服务端核心代码（WebSocket服务 + 管理台）
+│   ├── server_log.txt    # 运行时生成：记录服务端操作日志
 │   └── web/              # 服务端管理台的前端代码
 │       ├── index.html
 │       ├── admin.js
@@ -53,7 +54,6 @@ ChatSpace/
 │       ├── app.js
 │       └── style.css
 ├── server_data.json      # 运行时生成：保存好友和群组数据
-├── server_log.txt        # 运行时生成：记录服务端操作日志
 ├── requirements.txt      # Python 依赖清单
 ├── server.bat            # Windows 源码启动服务端脚本
 ├── client.bat            # Windows 源码启动客户端脚本
@@ -123,8 +123,8 @@ After compiling, ChatServer and ChatClient will be generated in the root directo
 ## 数据存储与重置
 ## Data Storage and Reset
 
-无论你是源码运行还是编译运行，好友列表和群组信息都会持久化保存在根目录的 server_data.json 文件中；服务端的运行日志会保存在 server_log.txt 中。
-Whether you run from source or compiled versions, the friend list and group information are persistently saved in the server_data.json file in the root directory. The server runtime logs are saved in server_log.txt.
+无论你是源码运行还是编译运行，好友列表和群组信息都会持久化保存在根目录的 server_data.json 文件中；服务端的运行日志会保存在 server.py 所在目录的 server_log.txt 中。
+Whether you run from source or compiled versions, the friend list and group information are persistently saved in the server_data.json file in the root directory. The server runtime logs are saved in server_log.txt in the same directory as server.py.
 
 如果你想清空所有数据（例如恢复出厂状态），只需在 Windows 下双击运行 reset.bat，或者在 macOS/Linux 下手动删除上述两个文件即可。清理后重新启动服务端会恢复初始状态。
 If you want to clear all data (e.g., reset to factory state), simply double-click reset.bat on Windows, or manually delete the aforementioned files on macOS/Linux. Restarting the server after cleaning will restore the initial state.

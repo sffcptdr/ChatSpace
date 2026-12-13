@@ -61,6 +61,45 @@ document.getElementById("bcast").addEventListener("keydown", (e) => {
     if (e.key === "Enter") broadcast();
 });
 
+const modal = document.getElementById("config-modal");
+document.getElementById("btn-config").addEventListener("click", async () => {
+    try {
+        const r = await fetch("/api/config");
+        const d = await r.json();
+        document.getElementById("cfg-host").value = d.host;
+        document.getElementById("cfg-port").value = d.port;
+        modal.classList.remove("hidden");
+    } catch (e) {
+        alert("获取配置失败");
+    }
+});
+
+document.getElementById("btn-close-config").addEventListener("click", () => {
+    modal.classList.add("hidden");
+});
+
+document.getElementById("btn-save-config").addEventListener("click", async () => {
+    const host = document.getElementById("cfg-host").value.trim();
+    const port = document.getElementById("cfg-port").value.trim();
+    if (!host || !port) return alert("IP 和端口不能为空");
+    try {
+        const r = await fetch("/api/config", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ host, port })
+        });
+        const d = await r.json();
+        if (d.ok) {
+            alert(d.msg);
+            modal.classList.add("hidden");
+        } else {
+            alert("保存失败: " + d.error);
+        }
+    } catch (e) {
+        alert("保存失败: " + e.message);
+    }
+});
+
 pollStatus();
 pollLogs();
 setInterval(pollStatus, 1000);
