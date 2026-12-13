@@ -39,6 +39,7 @@ The server not only handles the underlying WebSocket communication and business 
 ## 目录结构
 ## Project Structure
 
+```
 ChatSpace/
 ├── server/
 │   ├── server.py         # 服务端核心代码（WebSocket服务 + 管理台）
@@ -54,11 +55,8 @@ ChatSpace/
 │       ├── app.js
 │       └── style.css
 ├── server_data.json      # 运行时生成：保存好友和群组数据
-├── requirements.txt      # Python 依赖清单
-├── server.bat            # Windows 源码启动服务端脚本
-├── client.bat            # Windows 源码启动客户端脚本
-├── update.bat            # Git 自动提交与推送脚本
-└── reset.bat             # 清除运行数据（好友、群组、日志）脚本
+└── requirements.txt      # Python 依赖清单
+```
 
 ## 快速开始（源码运行）
 ## Quick Start (From Source)
@@ -66,17 +64,20 @@ ChatSpace/
 1. 请确保您的电脑上安装了 Python 3.8 或更高版本。
 1. Ensure you have Python 3.8 or higher installed.
 
-2. Windows 用户双击运行 server.bat；macOS 或 Linux 用户在终端执行 python3 server/server.py。稍等片刻，服务端的管理窗口会自动弹出。
-2. Windows users double-click server.bat; macOS or Linux users run python3 server/server.py in the terminal. The server admin window will pop up shortly.
+2. 打开终端或命令提示符（Windows 的 CMD/PowerShell，macOS/Linux 的 Terminal），进入项目根目录。
+2. Open a terminal or command prompt (CMD/PowerShell on Windows, Terminal on macOS/Linux) and navigate to the project root directory.
 
-3. Windows 用户双击运行 client.bat；macOS 或 Linux 用户在终端执行 python3 client/client.py。客户端登录窗口会弹出。
-3. Windows users double-click client.bat; macOS or Linux users run python3 client/client.py in the terminal. The client login window will appear.
+3. 执行命令 `python server/server.py`（macOS/Linux 用户若默认是 Python 3 请使用 `python3 server/server.py`）。稍等片刻，服务端的管理窗口会自动弹出。
+3. Run `python server/server.py` (macOS/Linux users use `python3 server/server.py` if Python 3 is the default). The server admin window will pop up shortly.
 
-4. 在登录界面输入你的用户名。服务器地址保持默认的 127.0.0.1，端口保持 9999，点击登录即可进入公共大厅。
-4. Enter your username in the login form. Keep the default server address 127.0.0.1 and port 9999, then click login to enter the public lobby.
+4. 在另一个终端窗口执行命令 `python client/client.py`（或 `python3 client/client.py`）。客户端登录窗口会弹出。
+4. In another terminal window, run `python client/client.py` (or `python3 client/client.py`). The client login window will appear.
 
-5. 如果你想在多台电脑上测试，请允许服务端监听所有网卡（例如在启动命令后加上 0.0.0.0 9999），以允许局域网内的其他设备连接。然后在客户端登录界面的“服务器”一栏填入服务端电脑的局域网 IP 地址即可。
-5. If you want to test across multiple computers, allow the server to listen on all interfaces (e.g., add 0.0.0.0 9999 to the launch command) to allow other devices on the LAN to connect. Then, in the client login form, enter the LAN IP address of the server computer.
+5. 在登录界面输入你的用户名。服务器地址保持默认的 127.0.0.1，端口保持 9999，点击登录即可进入公共大厅。
+5. Enter your username in the login form. Keep the default server address 127.0.0.1 and port 9999, then click login to enter the public lobby.
+
+6. 如果你想在多台电脑上测试，请允许服务端监听所有网卡（例如在启动命令后加上 0.0.0.0 9999），以允许局域网内的其他设备连接。然后在客户端登录界面的“服务器”一栏填入服务端电脑的局域网 IP 地址即可。
+6. If you want to test across multiple computers, allow the server to listen on all interfaces (e.g., add 0.0.0.0 9999 to the launch command) to allow other devices on the LAN to connect. Then, in the client login form, enter the LAN IP address of the server computer.
 
 ## 编译为可执行文件
 ## Compiling to Executables
@@ -84,38 +85,38 @@ ChatSpace/
 如果你想把软件发给没有安装 Python 环境的电脑，可以使用 PyInstaller 手动编译成独立的程序。
 If you want to share the application with computers that don't have Python installed, you can manually compile the code into standalone programs using PyInstaller.
 
-首先在终端中执行 pip install pyinstaller 安装打包工具。
-First, run pip install pyinstaller in the terminal to install the packaging tool.
+首先在终端中执行 `pip install pyinstaller` 安装打包工具。
+First, run `pip install pyinstaller` in the terminal to install the packaging tool.
 
 Windows 编译指南：
 Windows Compilation Guide:
 
-1. 进入 server 目录：cd server
-1. Enter the server directory: cd server
+1. 进入 server 目录：`cd server`
+1. Enter the server directory: `cd server`
 
-2. 执行打包命令（注意分号）：pyinstaller -F -w --name ChatServer --add-data "web;web" server.py
-2. Run the packaging command (note the semicolon): pyinstaller -F -w --name ChatServer --add-data "web;web" server.py
+2. 执行打包命令（注意分号）：`pyinstaller -F -w --name ChatServer --add-data "web;web" server.py`
+2. Run the packaging command (note the semicolon): `pyinstaller -F -w --name ChatServer --add-data "web;web" server.py`
 
-3. 将生成的 exe 移回根目录：move /Y dist\ChatServer.exe ..\ChatServer.exe
-3. Move the generated exe back to the root directory: move /Y dist\ChatServer.exe ..\ChatServer.exe
+3. 将生成的 exe 移回根目录：`move /Y dist\ChatServer.exe ..\ChatServer.exe`
+3. Move the generated exe back to the root directory: `move /Y dist\ChatServer.exe ..\ChatServer.exe`
 
-4. 对 client 目录重复上述操作：cd .. && cd client && pyinstaller -F -w --name ChatClient --add-data "web;web" client.py && move /Y dist\ChatClient.exe ..\ChatClient.exe
-4. Repeat the above steps for the client directory: cd .. && cd client && pyinstaller -F -w --name ChatClient --add-data "web;web" client.py && move /Y dist\ChatClient.exe ..\ChatClient.exe
+4. 对 client 目录重复上述操作：`cd .. && cd client && pyinstaller -F -w --name ChatClient --add-data "web;web" client.py && move /Y dist\ChatClient.exe ..\ChatClient.exe`
+4. Repeat the above steps for the client directory: `cd .. && cd client && pyinstaller -F -w --name ChatClient --add-data "web;web" client.py && move /Y dist\ChatClient.exe ..\ChatClient.exe`
 
 macOS 或 Linux 编译指南：
 macOS or Linux Compilation Guide:
 
-1. 进入 server 目录：cd server
-1. Enter the server directory: cd server
+1. 进入 server 目录：`cd server`
+1. Enter the server directory: `cd server`
 
-2. 执行打包命令（注意冒号）：pyinstaller -F -w --name ChatServer --add-data "web:web" server.py
-2. Run the packaging command (note the colon): pyinstaller -F -w --name ChatServer --add-data "web:web" server.py
+2. 执行打包命令（注意冒号）：`pyinstaller -F -w --name ChatServer --add-data "web:web" server.py`
+2. Run the packaging command (note the colon): `pyinstaller -F -w --name ChatServer --add-data "web:web" server.py`
 
-3. 将生成的可执行文件移回根目录：mv dist/ChatServer ../
-3. Move the generated executable back to the root directory: mv dist/ChatServer ../
+3. 将生成的可执行文件移回根目录：`mv dist/ChatServer ../`
+3. Move the generated executable back to the root directory: `mv dist/ChatServer ../`
 
-4. 对 client 目录重复上述操作：cd .. && cd client && pyinstaller -F -w --name ChatClient --add-data "web:web" client.py && mv dist/ChatClient ../
-4. Repeat the above steps for the client directory: cd .. && cd client && pyinstaller -F -w --name ChatClient --add-data "web:web" client.py && mv dist/ChatClient ../
+4. 对 client 目录重复上述操作：`cd .. && cd client && pyinstaller -F -w --name ChatClient --add-data "web:web" client.py && mv dist/ChatClient ../`
+4. Repeat the above steps for the client directory: `cd .. && cd client && pyinstaller -F -w --name ChatClient --add-data "web:web" client.py && mv dist/ChatClient ../`
 
 编译完成后，根目录会生成 ChatServer 和 ChatClient。你可以将这两个文件单独提取出来发给别人，双击即可直接运行。
 After compiling, ChatServer and ChatClient will be generated in the root directory. You can extract these two files and share them. They can be run by double-clicking.
@@ -123,11 +124,11 @@ After compiling, ChatServer and ChatClient will be generated in the root directo
 ## 数据存储与重置
 ## Data Storage and Reset
 
-无论你是源码运行还是编译运行，好友列表和群组信息都会持久化保存在根目录的 server_data.json 文件中；服务端的运行日志会保存在 server.py 所在目录的 server_log.txt 中。
-Whether you run from source or compiled versions, the friend list and group information are persistently saved in the server_data.json file in the root directory. The server runtime logs are saved in server_log.txt in the same directory as server.py.
+无论你是源码运行还是编译运行，好友列表和群组信息都会持久化保存在根目录的 `server_data.json` 文件中；服务端的运行日志会保存在 `server_log.txt` 中（如果源码运行则在 `server` 目录下，如果是编译运行则在 exe 同目录下）。
+Whether you run from source or compiled versions, the friend list and group information are persistently saved in the `server_data.json` file in the root directory. The server runtime logs are saved in `server_log.txt` (in the `server` directory if running from source, or in the same directory as the exe if compiled).
 
-如果你想清空所有数据（例如恢复出厂状态），只需在 Windows 下双击运行 reset.bat，或者在 macOS/Linux 下手动删除上述两个文件即可。清理后重新启动服务端会恢复初始状态。
-If you want to clear all data (e.g., reset to factory state), simply double-click reset.bat on Windows, or manually delete the aforementioned files on macOS/Linux. Restarting the server after cleaning will restore the initial state.
+如果你想清空所有数据（例如恢复出厂状态），只需手动删除上述两个文件（`server_data.json` 和 `server_log.txt`）即可。清理后重新启动服务端会恢复初始状态。
+If you want to clear all data (e.g., reset to factory state), simply manually delete the aforementioned two files (`server_data.json` and `server_log.txt`). Restarting the server after cleaning will restore the initial state.
 
 ## 常见问题
 ## FAQ
