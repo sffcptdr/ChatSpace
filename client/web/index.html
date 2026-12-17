@@ -12,6 +12,7 @@
         <form id="login-form">
             <h1>登录 - 聊天室</h1>
             <label>用户名<input id="username" autocomplete="off" autofocus></label>
+            <label>密码<input id="password" type="password" autocomplete="off"></label>
             <label>服务器<input id="host" value="127.0.0.1"></label>
             <label>端口<input id="port" value="9999"></label>
             <button type="submit">登 录</button>
@@ -39,6 +40,8 @@
                 </div>
                 <div id="messages"></div>
                 <form id="send-form">
+                    <button id="btn-file" type="button" title="发送文件">📎</button>
+                    <input id="file-input" type="file" class="hidden">
                     <input id="msg-input" autocomplete="off" placeholder="输入消息，回车发送">
                     <button type="submit">发送</button>
                 </form>

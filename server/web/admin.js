@@ -68,6 +68,8 @@ document.getElementById("btn-config").addEventListener("click", async () => {
         const d = await r.json();
         document.getElementById("cfg-host").value = d.host;
         document.getElementById("cfg-port").value = d.port;
+        document.getElementById("cfg-max-size").value = d.max_msg_size;
+        document.getElementById("cfg-max-count").value = d.max_msg_count;
         modal.classList.remove("hidden");
     } catch (e) {
         alert("获取配置失败");
@@ -81,12 +83,19 @@ document.getElementById("btn-close-config").addEventListener("click", () => {
 document.getElementById("btn-save-config").addEventListener("click", async () => {
     const host = document.getElementById("cfg-host").value.trim();
     const port = document.getElementById("cfg-port").value.trim();
-    if (!host || !port) return alert("IP 和端口不能为空");
+    const maxSize = document.getElementById("cfg-max-size").value.trim();
+    const maxCount = document.getElementById("cfg-max-count").value.trim();
+    if (!host || !port || !maxSize || !maxCount) return alert("不能为空");
     try {
         const r = await fetch("/api/config", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ host, port })
+            body: JSON.stringify({
+                host,
+                port: parseInt(port, 10),
+                max_msg_size: parseInt(maxSize, 10),
+                max_msg_count: parseInt(maxCount, 10)
+            })
         });
         const d = await r.json();
         if (d.ok) {

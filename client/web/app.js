@@ -5,6 +5,9 @@ let username = "";
 let loggedIn = false;
 let pingTimer = null;
 
+let serverHost = "127.0.0.1";
+let serverPort = "9999";
+
 let session = { type: "public" };
 const buffers = {};
 let friendsSet = new Set();
@@ -80,8 +83,8 @@ function showPrompt(message, defaultValue = "", title = "输入") {
     });
 }
 
-function timeStr() {
-    const d = new Date();
+function timeStr(ts) {
+    const d = ts ? new Date(ts * 1000) : new Date();
     const p = (n) => String(n).padStart(2, "0");
     return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
 }
@@ -96,35 +99,70 @@ function escapeRegExp(s) {
     return String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+function formatSize(bytes) {
+    if (bytes < 1024) return bytes + " B";
+    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " KB";
+    return (bytes / 1024 / 1024).toFixed(1) + " MB";
+}
+
+function isLocalProxy() {
+    return location.protocol === "http:" &&
+        (location.hostname === "127.0.0.1" || location.hostname === "localhost");
+}
+
+function wsUrl(h, p) {
+    if (isLocalProxy()) {
+        return `ws://${location.host}/ws?host=${encodeURIComponent(h)}&port=${encodeURIComponent(p)}`;
+    }
+    const proto = location.protocol === "https:" ? "wss" : "ws";
+    return `${proto}://${h}:${p}/ws`;
+}
+
+function uploadUrl() {
+    if (isLocalProxy()) {
+        return `/api/upload?host=${encodeURIComponent(serverHost)}&port=${encodeURIComponent(serverPort)}`;
+    }
+    return `https://${serverHost}:${serverPort}/api/upload`;
+}
+
+function downloadUrl(fileId) {
+    if (isLocalProxy()) {
+        return `/api/download/${fileId}?host=${encodeURIComponent(serverHost)}&port=${encodeURIComponent(serverPort)}`;
+    }
+    return `https://${serverHost}:${serverPort}/api/download/${fileId}`;
+}
+
 function send(obj) {
     if (ws && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify(obj));
     }
 }
 
-const isFile = location.protocol === "file:";
-$("host").value = isFile ? "127.0.0.1" : (location.hostname || "127.0.0.1");
-$("port").value = isFile ? "9999" : (location.port || "9999");
+$("host").value = "127.0.0.1";
+$("port").value = "9999";
 
 $("login-form").addEventListener("submit", (e) => {
     e.preventDefault();
     $("login-error").textContent = "";
     const u = $("username").value.trim();
+    const pwd = $("password").value;
     const h = $("host").value.trim();
     const p = $("port").value.trim();
     if (!u || /[|,:]/.test(u)) { $("login-error").textContent = "用户名非法"; return; }
-    connect(u, h, parseInt(p, 10));
+    if (!pwd) { $("login-error").textContent = "密码不能为空"; return; }
+    connect(u, pwd, h, parseInt(p, 10));
 });
 
-function connect(u, h, p) {
+function connect(u, pwd, h, p) {
     username = u;
+    serverHost = h;
+    serverPort = String(p);
     loggedIn = false;
-    const proto = "ws";
-    const url = `${proto}://${h}:${p}/ws`;
+    const url = wsUrl(h, p);
     try { ws = new WebSocket(url); }
     catch (err) { $("login-error").textContent = "连接失败"; return; }
 
-    ws.onopen = () => send({ type: "join", username: u });
+    ws.onopen = () => send({ type: "join", username: u, password: pwd });
     ws.onmessage = (ev) => onMessage(ev.data);
     ws.onclose = () => {
         stopPing();
@@ -162,32 +200,71 @@ function stopPing() {
     if (pingTimer) { clearInterval(pingTimer); pingTimer = null; }
 }
 
-function appendToSession(s, text, tag) {
+function appendToSession(s, text, tag, file = null, ts = null) {
     const key = sessionKey(s);
-    const line = `[${timeStr()}] ${text}`;
+    const line = `[${timeStr(ts)}] ${text}`;
     const buf = buffers[key] || (buffers[key] = []);
-    buf.push({ line, tag });
+    buf.push({ line, tag, file });
     if (buf.length > 1000) buf.splice(0, 300);
-    if (sessionKey(session) === key) appendMessage(line, tag);
+    if (sessionKey(session) === key) appendMessage({ line, tag, file });
 }
 
-function appendMessage(line, tag) {
+function appendMessage(item) {
     const box = $("messages");
     const div = document.createElement("div");
-    div.className = "msg tag-" + tag;
+    div.className = "msg tag-" + item.tag;
 
-    let safeText = line.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    let safeText = item.line.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
     const regex = new RegExp(`@(${escapeRegExp(username)})\\b`, "g");
     safeText = safeText.replace(regex, `<span class="mention">@$1</span>`);
-
     div.innerHTML = safeText;
+
+    if (item.file) {
+        const span = document.createElement("span");
+        span.className = "file-attachment";
+        span.textContent = `📎 ${item.file.name} (${formatSize(item.file.size || 0)})`;
+        span.onclick = () => downloadFile(item.file.id, item.file.name);
+        div.appendChild(span);
+    }
+
     box.appendChild(div);
     box.scrollTop = box.scrollHeight;
 }
 
+async function downloadFile(fileId, filename) {
+    if (window.pywebview && window.pywebview.api && window.pywebview.api.save_file) {
+        try {
+            const res = await window.pywebview.api.save_file(serverHost, serverPort, fileId, filename || "file");
+            if (!res) return;
+            if (res.canceled) return;
+            if (!res.ok) throw new Error(res.error || "保存失败");
+            return;
+        } catch (e) {
+            await showAlert("下载失败: " + e.message);
+            return;
+        }
+    }
+
+    try {
+        const resp = await fetch(downloadUrl(fileId));
+        if (!resp.ok) throw new Error("下载失败");
+        const blob = await resp.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = filename || "file";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (e) {
+        await showAlert("下载失败: " + e.message);
+    }
+}
+
 function renderChat() {
     $("messages").innerHTML = "";
-    for (const { line, tag } of buffers[sessionKey(session)] || []) appendMessage(line, tag);
+    for (const item of buffers[sessionKey(session)] || []) appendMessage(item);
 }
 
 function setSession(s) {
@@ -205,7 +282,7 @@ function updateHeader() {
     const noticeBar = $("group-notice-bar");
     const noticeText = $("group-notice-text");
     const inputField = $("msg-input");
-    const sendBtn = $("send-form").querySelector("button");
+    const sendBtn = $("send-form").querySelector("button[type='submit']");
 
     if (session.type === "public") {
         label.textContent = "会话: 公共大厅";
@@ -294,7 +371,6 @@ function renderTree() {
     const gids = Object.keys(groupsInfo).sort((a, b) => parseInt(a) - parseInt(b));
     for (const gid of gids) {
         const g = groupsInfo[gid];
-        const myRole = (g.members[username] && g.members[username].role) || "M";
         tree.appendChild(item(`群: ${g.name}`, "group:" + gid, () => setSession({ type: "group", id: gid })));
     }
 }
@@ -302,7 +378,7 @@ function renderTree() {
 async function handleFriendRequest(name) {
     const ans = await showConfirm(`${name} 请求加你为好友，是否同意？`);
     send(ans ? { type: "friend_accept", requester: name }
-             : { type: "friend_decline", requester: name });
+        : { type: "friend_decline", requester: name });
     pendingFriends.delete(name);
     renderTree();
     setSession({ type: "public" });
@@ -312,7 +388,7 @@ async function handleGroupInvite(gid) {
     const g = pendingGroups[gid] || { inviter: "", gname: "" };
     const ans = await showConfirm(`${g.inviter} 邀请你加入群「${g.gname}」，是否同意？`);
     send(ans ? { type: "group_accept", gid }
-             : { type: "group_decline", gid });
+        : { type: "group_decline", gid });
     delete pendingGroups[gid];
     renderTree();
     setSession({ type: "public" });
@@ -334,6 +410,42 @@ function sendMessage() {
     }
     input.value = "";
 }
+
+$("btn-file").addEventListener("click", () => $("file-input").click());
+
+$("file-input").addEventListener("change", async () => {
+    const input = $("file-input");
+    const file = input.files && input.files[0];
+    if (!file) return;
+
+    const fd = new FormData();
+    fd.append("file", file, file.name);
+
+    try {
+        const resp = await fetch(uploadUrl(), { method: "POST", body: fd });
+        if (!resp.ok) {
+            const txt = await resp.text();
+            throw new Error(`HTTP ${resp.status}: ${txt.slice(0, 120)}`);
+        }
+        const data = await resp.json();
+        if (!data.ok) throw new Error(data.error || "上传失败");
+
+        const fileObj = { id: data.file_id, name: data.name, size: data.size };
+
+        if (session.type === "public") {
+            send({ type: "public_message", text: "", file_id: data.file_id });
+        } else if (session.type === "friend") {
+            send({ type: "private_message", target: session.name, text: "", file_id: data.file_id });
+            appendToSession(session, `我 -> ${session.name}: `, "private_out", fileObj);
+        } else if (session.type === "group") {
+            send({ type: "group_message", gid: session.id, text: "", file_id: data.file_id });
+        }
+    } catch (e) {
+        await showAlert("文件发送失败: " + e.message);
+    } finally {
+        input.value = "";
+    }
+});
 
 $("btn-add-friend").addEventListener("click", async () => {
     const n = await showPrompt("用户名:", "", "添加好友");
@@ -543,8 +655,54 @@ function renderMemberList(g) {
     }
 }
 
+function handleHistoryItem(m) {
+    const ts = m.ts || null;
+    if (m.scope === "public") {
+        const isMe = m.from === username;
+        appendToSession({ type: "public" },
+            `${isMe ? "我" : m.from}: ${m.text || ""}`,
+            isMe ? "self" : "public",
+            m.file || null,
+            ts
+        );
+    } else if (m.scope === "private") {
+        if (m.from === username) {
+            appendToSession({ type: "friend", name: m.target },
+                `我 -> ${m.target}: ${m.text || ""}`,
+                "private_out",
+                m.file || null,
+                ts
+            );
+        } else {
+            appendToSession({ type: "friend", name: m.from },
+                `[私聊] ${m.from}: ${m.text || ""}`,
+                "private_in",
+                m.file || null,
+                ts
+            );
+        }
+    } else if (m.scope === "group") {
+        const isMe = m.from === username;
+        const gname = (groupsInfo[m.gid] && groupsInfo[m.gid].name) || m.gid;
+        appendToSession({ type: "group", id: m.gid },
+            `[${gname}] ${isMe ? "我" : m.from}: ${m.text || ""}`,
+            isMe ? "group_self" : "group",
+            m.file || null,
+            ts
+        );
+    }
+}
+
 function handleMessage(m) {
     switch (m.type) {
+        case "history":
+            for (const item of (m.messages || [])) {
+                handleHistoryItem(item);
+            }
+            renderTree();
+            renderChat();
+            break;
+
         case "sys":
             appendToSession({ type: "public" }, "[系统] " + (m.text || ""), "system");
             break;
@@ -597,23 +755,36 @@ function handleMessage(m) {
 
         case "public_message": {
             const isMe = m.from === username;
-            appendToSession({ type: "public" },
-                `${isMe ? "我" : m.from}: ${m.text}`,
-                isMe ? "self" : "public");
+            appendToSession(
+                { type: "public" },
+                `${isMe ? "我" : m.from}: ${m.text || ""}`,
+                isMe ? "self" : "public",
+                m.file || null,
+                m.ts || null
+            );
             break;
         }
 
         case "private_message":
-            appendToSession({ type: "friend", name: m.from },
-                `[私聊] ${m.from}: ${m.text}`, "private_in");
+            appendToSession(
+                { type: "friend", name: m.from },
+                `[私聊] ${m.from}: ${m.text || ""}`,
+                "private_in",
+                m.file || null,
+                m.ts || null
+            );
             break;
 
         case "group_message": {
             const isMe = m.from === username;
             const gname = (groupsInfo[m.gid] && groupsInfo[m.gid].name) || m.gid;
-            appendToSession({ type: "group", id: m.gid },
-                `[${gname}] ${isMe ? "我" : m.from}: ${m.text}`,
-                isMe ? "group_self" : "group");
+            appendToSession(
+                { type: "group", id: m.gid },
+                `[${gname}] ${isMe ? "我" : m.from}: ${m.text || ""}`,
+                isMe ? "group_self" : "group",
+                m.file || null,
+                m.ts || null
+            );
             break;
         }
     }

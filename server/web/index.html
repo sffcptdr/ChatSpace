@@ -14,7 +14,7 @@
       <span id="addr"></span>
     </div>
     <div>
-      <button id="btn-config" class="btn">网络设置</button>
+      <button id="btn-config" class="btn">设置</button>
     </div>
   </header>
   <main>
@@ -35,10 +35,11 @@
 
   <div id="config-modal" class="modal hidden">
     <div class="modal-content">
-      <h3>网络设置</h3>
-      <p>修改后需要重启服务端程序才能生效。监听 IP 填写 <b>0.0.0.0</b> 可允许局域网连接。</p>
+      <h3>设置</h3>
       <label>监听 IP:<input id="cfg-host" placeholder="0.0.0.0"></label>
       <label>监听端口:<input id="cfg-port" type="number" placeholder="9999"></label>
+      <label>最大大小:<input id="cfg-max-size" type="number" placeholder="100000"></label>
+      <label>最多消息数:<input id="cfg-max-count" type="number" placeholder="500"></label>
       <div class="modal-actions">
         <button id="btn-save-config">保存</button>
         <button id="btn-close-config">关闭</button>

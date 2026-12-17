@@ -180,6 +180,21 @@ body {
     border-radius: 4px;
 }
 
+.file-attachment {
+    display: inline-block;
+    margin-left: 6px;
+    padding: 2px 8px;
+    background: #eef4ff;
+    border: 1px solid #b8d4ff;
+    border-radius: 4px;
+    color: #1a5fd0;
+    cursor: pointer;
+    font-size: 13px;
+}
+
+.file-attachment:hover {
+    background: #dbe8ff;
+}
 
 .tag-system {
     color: #888;
@@ -216,6 +231,19 @@ body {
     gap: 8px;
 }
 
+#btn-file {
+    padding: 8px 12px;
+    background: #f0f2f5;
+    color: #333;
+    border: 1px solid #ccd;
+    border-radius: 4px;
+    cursor: pointer;
+}
+
+#btn-file:hover {
+    background: #e4e8f0;
+}
+
 #msg-input {
     flex: 1;
     padding: 8px 10px;
@@ -223,7 +251,7 @@ body {
     border-radius: 4px;
 }
 
-#send-form button {
+#send-form button[type="submit"] {
     padding: 8px 16px;
     background: #2d6cdf;
     color: #fff;

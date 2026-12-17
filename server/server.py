@@ -4,10 +4,22 @@ import sys
 import os
 import subprocess
 import json
+import uuid
+import base64
+import ssl
+import hashlib
+import datetime
+import ipaddress
+import time
+from urllib.parse import quote
 
 def check_dependencies():
     if getattr(sys, 'frozen', False): return
-    required = {"aiohttp": "aiohttp", "pywebview": "webview"}
+    required = {
+        "aiohttp": "aiohttp",
+        "pywebview": "webview",
+        "cryptography": "cryptography",
+    }
     missing = []
     for pkg, mod in required.items():
         try:
@@ -30,9 +42,8 @@ check_dependencies()
 import asyncio
 import logging
 import threading
-import time
 from collections import deque
-from aiohttp import web, WSMsgType
+from aiohttp import web, WSMsgType, ClientSession
 import webview
 
 if getattr(sys, "frozen", False):
@@ -47,6 +58,9 @@ ROOT_DIR = BASE_DIR
 LOG_FILE = os.path.join(ROOT_DIR, "server_log.txt")
 DATA_FILE = os.path.join(ROOT_DIR, "server_data.json")
 CONFIG_FILE = os.path.join(ROOT_DIR, "server_config.json")
+CERT_FILE = os.path.join(ROOT_DIR, "server_cert.pem")
+KEY_FILE = os.path.join(ROOT_DIR, "server_key.pem")
+UPLOAD_DIR = os.path.join(ROOT_DIR, "uploads")
 
 logger = logging.getLogger("srv")
 logger.setLevel(logging.INFO)
@@ -58,6 +72,8 @@ if not logger.handlers:
 clients = {}
 client_locks = {}
 friends = {}
+passwords = {}
+messages = []
 pending_requests = {}
 pending_group_invites = {}
 pending_kicks = {}
@@ -71,12 +87,89 @@ log_seq = 0
 
 app_host = "0.0.0.0"
 app_port = 9999
+max_msg_size = 100000
+max_msg_count = 500
+
+
+def ensure_cert():
+    if os.path.exists(CERT_FILE) and os.path.exists(KEY_FILE):
+        return
+    from cryptography import x509
+    from cryptography.x509.oid import NameOID
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    subject = issuer = x509.Name([
+        x509.NameAttribute(NameOID.COUNTRY_NAME, "CN"),
+        x509.NameAttribute(NameOID.ORGANIZATION_NAME, "ChatSpace"),
+        x509.NameAttribute(NameOID.COMMON_NAME, "ChatSpace Server"),
+    ])
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(subject)
+        .issuer_name(issuer)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(datetime.datetime.utcnow() - datetime.timedelta(days=1))
+        .not_valid_after(datetime.datetime.utcnow() + datetime.timedelta(days=3650))
+        .add_extension(
+            x509.SubjectAlternativeName([
+                x509.DNSName("localhost"),
+                x509.IPAddress(ipaddress.IPv4Address("127.0.0.1")),
+                x509.IPAddress(ipaddress.IPv4Address("0.0.0.0")),
+            ]),
+            critical=False,
+        )
+        .sign(key, hashes.SHA256())
+    )
+    with open(KEY_FILE, "wb") as f:
+        f.write(key.private_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PrivateFormat.TraditionalOpenSSL,
+            encryption_algorithm=serialization.NoEncryption(),
+        ))
+    with open(CERT_FILE, "wb") as f:
+        f.write(cert.public_bytes(serialization.Encoding.PEM))
+
+
+def trim_messages():
+    with data_lock:
+        while len(messages) > max_msg_count:
+            messages.pop(0)
+        while messages:
+            total = 0
+            for m in messages:
+                total += len((m.get("text") or "").encode("utf-8"))
+                f = m.get("file")
+                if isinstance(f, dict):
+                    total += len(str(f.get("name") or "").encode("utf-8"))
+            if total <= max_msg_size:
+                break
+            messages.pop(0)
+
+
+def add_message_record(record):
+    with data_lock:
+        messages.append(record)
+        trim_messages()
+    save_data()
+
+
+def truncate_text(text):
+    b = str(text or "").encode("utf-8")
+    if len(b) > max_msg_size:
+        b = b[:max_msg_size]
+        return b.decode("utf-8", errors="ignore")
+    return str(text or "")
 
 
 def save_data():
     with data_lock:
         data = {
             "friends": {u: sorted(list(fs)) for u, fs in friends.items() if fs},
+            "passwords": dict(passwords),
+            "messages": list(messages),
             "groups": {gid: {
                 "name": g["name"], 
                 "owner": g["owner"],
@@ -104,6 +197,8 @@ def load_data():
         with data_lock:
             for u, fs in data.get("friends", {}).items():
                 friends.setdefault(u, set()).update(fs)
+            passwords.update(data.get("passwords", {}))
+            messages[:] = data.get("messages", [])
             for gid, g in data.get("groups", {}).items():
                 raw_members = g["members"]
                 members_dict = {}
@@ -131,8 +226,29 @@ def load_data():
                 for m in members_dict:
                     user_groups.setdefault(m, set()).add(gid)
             group_counter = data.get("group_counter", 0)
+        trim_messages()
     except Exception as e:
         logger.error(f"加载数据失败: {e}")
+
+
+def enrich_file(file_id):
+    if not file_id:
+        return None
+    file_path = os.path.join(UPLOAD_DIR, file_id)
+    meta_path = file_path + ".meta"
+    if not os.path.exists(file_path) or not os.path.exists(meta_path):
+        return None
+    try:
+        with open(meta_path, "r", encoding="utf-8") as f:
+            meta = json.load(f)
+        return {
+            "id": file_id,
+            "name": meta.get("name", "file"),
+            "size": meta.get("size", 0),
+            "url": f"/api/download/{file_id}"
+        }
+    except Exception:
+        return None
 
 
 async def send_line(ws, obj):
@@ -244,10 +360,21 @@ async def handle_ws(request):
             if username is None:
                 if mtype == "join":
                     name = str(data.get("username") or "").strip()
+                    pwd = str(data.get("password") or "")
                     if not name or any(c in name for c in "|,:"):
                         await reply_text("用户名非法")
                         continue
+                    if not pwd:
+                        await reply_text("密码不能为空")
+                        continue
+                    pwd_hash = hashlib.sha256(pwd.encode("utf-8")).hexdigest()
                     with data_lock:
+                        if name in passwords:
+                            if passwords[name] != pwd_hash:
+                                await reply_text("密码错误")
+                                continue
+                        else:
+                            passwords[name] = pwd_hash
                         if name in clients:
                             await reply_text("用户名已被占用")
                             continue
@@ -256,11 +383,26 @@ async def handle_ws(request):
                         username = name
                         friends.setdefault(name, set())
                         user_groups.setdefault(name, set())
+                    save_data()
                     push_log(f"用户登录 {username}")
                     await reply_text(f"登录成功，欢迎 {username}！")
                     await reply(build_users_msg())
                     await reply(build_friends_msg(username))
                     await reply(build_groups_msg(username))
+                    with data_lock:
+                        hist = []
+                        u_groups = user_groups.get(username, set())
+                        for item in messages:
+                            scope = item.get("scope")
+                            if scope == "public":
+                                hist.append(item)
+                            elif scope == "private":
+                                if item.get("from") == username or item.get("target") == username:
+                                    hist.append(item)
+                            elif scope == "group":
+                                if item.get("gid") in u_groups:
+                                    hist.append(item)
+                    await reply({"type": "history", "messages": hist})
                     for u in online_users():
                         await send_to(u, build_users_msg())
                     for f in friends_of(username):
@@ -312,12 +454,23 @@ async def handle_ws(request):
 
             if mtype == "private_message":
                 target = str(data.get("target") or "").strip()
-                text = data.get("text") or ""
+                text = truncate_text(data.get("text") or "")
+                file_id = data.get("file_id")
+                file_info = enrich_file(file_id)
+                if not text and not file_info:
+                    continue
                 with data_lock:
                     if target not in friends.get(username, set()):
                         await reply_text(f"{target} 不是你的好友")
                         continue
-                if not await send_to(target, {"type": "private_message", "from": username, "text": text}):
+                ts = time.time()
+                payload = {"type": "private_message", "from": username, "text": text, "ts": ts}
+                rec = {"scope": "private", "from": username, "target": target, "text": text, "ts": ts}
+                if file_info:
+                    payload["file"] = file_info
+                    rec["file"] = file_info
+                add_message_record(rec)
+                if not await send_to(target, payload):
                     await reply_text(f"发送失败，{target} 不在线")
                 continue
 
@@ -406,6 +559,7 @@ async def handle_ws(request):
                         new_owner = list(g["members"].keys())[0]
                         g["owner"] = new_owner
                         g["members"][new_owner]["role"] = "O"
+                        g["members"][new_owner]["muted"] = False
                 save_data()
                 await reply_text(f"已退出群「{gname}」" if not dissolved else "群已解散")
                 if not dissolved:
@@ -578,7 +732,11 @@ async def handle_ws(request):
 
             if mtype == "group_message":
                 gid = str(data.get("gid") or "").strip()
-                text = data.get("text") or ""
+                text = truncate_text(data.get("text") or "")
+                file_id = data.get("file_id")
+                file_info = enrich_file(file_id)
+                if not text and not file_info:
+                    continue
                 with data_lock:
                     g = groups.get(gid)
                     if not g or username not in g["members"]: continue
@@ -586,14 +744,31 @@ async def handle_ws(request):
                     if my_info.get("muted") and my_info.get("role") == "M":
                         await reply_text("你已被禁言，无法发送消息")
                         continue
-                await broadcast_group(gid, {"type": "group_message", "gid": gid, "from": username, "text": text})
+                ts = time.time()
+                payload = {"type": "group_message", "gid": gid, "from": username, "text": text, "ts": ts}
+                rec = {"scope": "group", "gid": gid, "from": username, "text": text, "ts": ts}
+                if file_info:
+                    payload["file"] = file_info
+                    rec["file"] = file_info
+                add_message_record(rec)
+                await broadcast_group(gid, payload)
                 continue
 
             if mtype == "public_message":
-                text = data.get("text") or ""
-                if text:
-                    for u in online_users():
-                        await send_to(u, {"type": "public_message", "from": username, "text": text})
+                text = truncate_text(data.get("text") or "")
+                file_id = data.get("file_id")
+                file_info = enrich_file(file_id)
+                if not text and not file_info:
+                    continue
+                ts = time.time()
+                payload = {"type": "public_message", "from": username, "text": text, "ts": ts}
+                rec = {"scope": "public", "from": username, "text": text, "ts": ts}
+                if file_info:
+                    payload["file"] = file_info
+                    rec["file"] = file_info
+                add_message_record(rec)
+                for u in online_users():
+                    await send_to(u, payload)
                 continue
 
     except Exception as e:
@@ -643,41 +818,126 @@ async def api_broadcast(request):
 
 
 async def api_get_config(request):
-    return web.json_response({"host": app_host, "port": app_port})
+    return web.json_response({
+        "host": app_host,
+        "port": app_port,
+        "max_msg_size": max_msg_size,
+        "max_msg_count": max_msg_count,
+    })
 
 
 async def api_set_config(request):
+    global max_msg_size, max_msg_count
     try:
         data = await request.json()
+        new_host = data.get("host", app_host)
+        new_port = int(data.get("port", app_port))
+        new_size = max(100, int(data.get("max_msg_size", max_msg_size)))
+        new_count = max(1, int(data.get("max_msg_count", max_msg_count)))
         with open(CONFIG_FILE, "w", encoding="utf-8") as f:
-            json.dump({"host": data.get("host"), "port": int(data.get("port"))}, f)
+            json.dump({
+                "host": new_host,
+                "port": new_port,
+                "max_msg_size": new_size,
+                "max_msg_count": new_count
+            }, f, ensure_ascii=False, indent=2)
+        max_msg_size = new_size
+        max_msg_count = new_count
+        trim_messages()
+        save_data()
         return web.json_response({"ok": True, "msg": "保存成功，请重启服务端生效"})
     except Exception as e:
         return web.json_response({"ok": False, "error": str(e)}, status=400)
 
 
+async def api_upload(request):
+    try:
+        filename = None
+        content = None
+        if request.content_type and request.content_type.startswith("multipart/"):
+            reader = await request.multipart()
+            async for part in reader:
+                if part.name == "file":
+                    filename = part.filename or "unnamed"
+                    content = await part.read()
+                    break
+        else:
+            data = await request.json()
+            filename = os.path.basename(str(data.get("filename") or "unnamed"))
+            content = base64.b64decode(data.get("data") or "")
+        if not content:
+            return web.json_response({"ok": False, "error": "空文件"}, status=400)
+        if len(content) > 100 * 1024 * 1024:
+            return web.json_response({"ok": False, "error": "文件过大"}, status=400)
+        file_id = uuid.uuid4().hex
+        safe_name = os.path.basename(filename or "unnamed").replace("\x00", "")
+        os.makedirs(UPLOAD_DIR, exist_ok=True)
+        with open(os.path.join(UPLOAD_DIR, file_id), "wb") as f:
+            f.write(content)
+        meta = {"name": safe_name, "size": len(content)}
+        with open(os.path.join(UPLOAD_DIR, file_id + ".meta"), "w", encoding="utf-8") as f:
+            json.dump(meta, f, ensure_ascii=False)
+        push_log(f"上传文件 {safe_name} ({len(content)} bytes)")
+        return web.json_response({
+            "ok": True,
+            "file_id": file_id,
+            "name": safe_name,
+            "size": len(content),
+            "url": f"/api/download/{file_id}"
+        })
+    except Exception as e:
+        return web.json_response({"ok": False, "error": str(e)}, status=400)
+
+
+async def api_download(request):
+    file_id = request.match_info.get("file_id", "")
+    if not file_id or not all(c in "0123456789abcdef" for c in file_id):
+        return web.Response(status=400, text="Invalid file id")
+    path = os.path.join(UPLOAD_DIR, file_id)
+    meta_path = path + ".meta"
+    if not os.path.exists(path) or not os.path.exists(meta_path):
+        return web.Response(status=404, text="File not found")
+    with open(meta_path, "r", encoding="utf-8") as f:
+        meta = json.load(f)
+    name = meta.get("name", "file")
+    headers = {
+        "Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}"
+    }
+    return web.FileResponse(path, headers=headers)
+
+
 def main():
-    global app_host, app_port
+    global app_host, app_port, max_msg_size, max_msg_count
     load_data()
+    ensure_cert()
     
-    config = {"host": "0.0.0.0", "port": 9999}
+    config = {
+        "host": "0.0.0.0",
+        "port": 9999,
+        "max_msg_size": 100000,
+        "max_msg_count": 500
+    }
     if os.path.exists(CONFIG_FILE):
         try:
-            with open(CONFIG_FILE, "r") as f:
+            with open(CONFIG_FILE, "r", encoding="utf-8") as f:
                 config.update(json.load(f))
         except Exception:
             pass
 
     app_host = sys.argv[1] if len(sys.argv) > 1 else config.get("host", "0.0.0.0")
     app_port = int(sys.argv[2]) if len(sys.argv) > 2 else config.get("port", 9999)
+    max_msg_size = max(100, int(config.get("max_msg_size", 100000)))
+    max_msg_count = max(1, int(config.get("max_msg_count", 500)))
 
-    app = web.Application()
+    app = web.Application(client_max_size=100 * 1024 * 1024)
     app.router.add_get("/ws", handle_ws)
     app.router.add_get("/api/status", api_status)
     app.router.add_get("/api/logs", api_logs)
     app.router.add_post("/api/broadcast", api_broadcast)
     app.router.add_get("/api/config", api_get_config)
     app.router.add_post("/api/config", api_set_config)
+    app.router.add_post("/api/upload", api_upload)
+    app.router.add_get("/api/download/{file_id}", api_download)
     app.router.add_get("/admin", lambda r: web.HTTPFound("/admin/"))
     
     async def admin_index(request):
@@ -685,14 +945,59 @@ def main():
     app.router.add_get("/admin/", admin_index)
     app.router.add_static("/admin/", SERVER_WEB)
 
+    ssl_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ssl_ctx.load_cert_chain(certfile=CERT_FILE, keyfile=KEY_FILE)
+
     def run_srv():
-        web.run_app(app, host=app_host, port=app_port, print=None)
+        web.run_app(app, host=app_host, port=app_port, print=None, ssl_context=ssl_ctx)
 
     threading.Thread(target=run_srv, daemon=True).start()
     time.sleep(0.8)
 
-    browse_host = "127.0.0.1" if app_host in ("0.0.0.0", "") else app_host
-    webview.create_window("聊天室服务端", f"http://{browse_host}:{app_port}/admin/", width=900, height=600)
+    no_verify_ssl = ssl.create_default_context()
+    no_verify_ssl.check_hostname = False
+    no_verify_ssl.verify_mode = ssl.CERT_NONE
+
+    proxy_app = web.Application(client_max_size=100 * 1024 * 1024)
+
+    async def proxy_api(request):
+        path_qs = request.path_qs
+        url = f"https://127.0.0.1:{app_port}{path_qs}"
+        body = await request.read()
+        headers = {k: v for k, v in request.headers.items() if k.lower() not in ("host", "content-length")}
+        async with ClientSession() as session:
+            async with session.request(request.method, url, data=body, headers=headers, ssl=no_verify_ssl) as resp:
+                resp_body = await resp.read()
+                return web.Response(body=resp_body, status=resp.status, content_type=resp.content_type)
+
+    async def proxy_index(request):
+        return web.FileResponse(os.path.join(SERVER_WEB, "index.html"))
+
+    proxy_app.router.add_route("*", "/api/{tail:.*}", proxy_api)
+    proxy_app.router.add_get("/", proxy_index)
+    proxy_app.router.add_get("/admin/", proxy_index)
+    proxy_app.router.add_static("/", SERVER_WEB)
+
+    proxy_ready = threading.Event()
+    proxy_holder = []
+
+    def run_proxy():
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        runner = web.AppRunner(proxy_app)
+        loop.run_until_complete(runner.setup())
+        site = web.TCPSite(runner, "127.0.0.1", 0)
+        loop.run_until_complete(site.start())
+        port = site._server.sockets[0].getsockname()[1]
+        proxy_holder.append(port)
+        proxy_ready.set()
+        loop.run_forever()
+
+    threading.Thread(target=run_proxy, daemon=True).start()
+    proxy_ready.wait()
+    proxy_port = proxy_holder[0]
+
+    webview.create_window("聊天室服务端", f"http://127.0.0.1:{proxy_port}/", width=900, height=600)
     webview.start()
 
 
