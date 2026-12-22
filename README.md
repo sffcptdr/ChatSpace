@@ -48,24 +48,24 @@ The server not only handles the underlying HTTPS/WSS encrypted communication and
 ```
 ChatSpace/
 ├── server/
-│   ├── server.py         # 服务端核心代码（HTTPS/WSS服务 + 管理台 + 文件上传下载）
-│   ├── server_log.txt    # 运行时生成：记录服务端操作日志
-│   ├── server_data.json  # 运行时生成：保存好友、密码哈希、群组、历史消息
-│   ├── server_config.json# 运行时生成：保存监听地址、端口、消息大小与数量限制
-│   ├── server_cert.pem   # 运行时生成：HTTPS 自签名证书
-│   ├── server_key.pem    # 运行时生成：HTTPS 私钥
-│   ├── uploads/          # 运行时生成：保存聊天传输的文件及元数据
-│   └── web/              # 服务端管理台的前端代码
+│   ├── server.py         # 服务端核心代码（HTTPS/WSS服务 + 管理台 + 文件上传下载） / Server core code (HTTPS/WSS service + admin console + file upload/download)
+│   ├── server_log.txt    # 运行时生成：记录服务端操作日志 / Generated at runtime: records server operation logs
+│   ├── server_data.json  # 运行时生成：保存好友、密码哈希、群组、历史消息 / Generated at runtime: stores friends, password hashes, groups, and message history
+│   ├── server_config.json# 运行时生成：保存监听地址、端口、消息大小与数量限制 / Generated at runtime: stores listen host, port, max message size, and max message count
+│   ├── server_cert.pem   # 运行时生成：HTTPS 自签名证书 / Generated at runtime: HTTPS self-signed certificate
+│   ├── server_key.pem    # 运行时生成：HTTPS 私钥 / Generated at runtime: HTTPS private key
+│   ├── uploads/          # 运行时生成：保存聊天传输的文件及元数据 / Generated at runtime: stores transferred files and metadata
+│   └── web/              # 服务端管理台的前端代码 / Server admin console frontend code
 │       ├── index.html
 │       ├── admin.js
 │       └── admin.css
 ├── client/
-│   ├── client.py         # 客户端入口代码（本地代理 + pywebview 窗口）
-│   └── web/              # 客户端聊天界面的前端代码
+│   ├── client.py         # 客户端入口代码（本地代理 + pywebview 窗口） / Client entry code (local proxy + pywebview window)
+│   └── web/              # 客户端聊天界面的前端代码 / Client chat UI frontend code
 │       ├── index.html
 │       ├── app.js
 │       └── style.css
-└── requirements.txt      # Python 依赖清单
+└── requirements.txt      # Python 依赖清单 / Python dependency list
 ```
 
 ## 快速开始（源码运行）
@@ -138,13 +138,18 @@ After compiling, ChatServer and ChatClient will be generated in the root directo
 Whether you run from source or compiled versions, all data is stored in the same directory as `server.py` (or `ChatServer.exe`):
 
 - `server_data.json`：好友关系、密码哈希、群组信息、历史聊天消息
+  `server_data.json`: friends, password hashes, groups, and message history
 - `server_config.json`：监听 IP、端口、最大消息大小、最多消息数
+  `server_config.json`: listen IP, port, max message size, and max message count
 - `server_log.txt`：服务端运行日志
+  `server_log.txt`: server runtime logs
 - `server_cert.pem` / `server_key.pem`：自动生成的 HTTPS 证书与私钥
+  `server_cert.pem` / `server_key.pem`: auto-generated HTTPS certificate and private key
 - `uploads/`：聊天发送的文件及元数据
+  `uploads/`: transferred files and metadata
 
-- `server_data.json`: friends, password hashes, groups, and message history
-- `server_config.json`: listen IP, port, max message size, and max message count
+如果你想清空所有数据（例如恢复出厂状态），停止服务端后手动删除上述文件及 `uploads/` 目录即可。清理后重新启动服务端会自动重新生成证书并恢复初始状态。
+If you want to clear all data (e.g., reset to factory state), stop the server and manually delete the aforementioned files and the `uploads/` directory. Restarting the server after cleaning will regenerate certificates and restore the initial state.
 
 ## 许可证
 ## License
@@ -157,12 +162,6 @@ You may freely use, modify, and distribute this software, provided that any dist
 
 完整许可证文本请查看项目根目录下的 `LICENSE` 文件。
 See the `LICENSE` file in the project root for the full license text.
-- `server_log.txt`: server runtime logs
-- `server_cert.pem` / `server_key.pem`: auto-generated HTTPS certificate and private key
-- `uploads/`: transferred files and metadata
-
-如果你想清空所有数据（例如恢复出厂状态），停止服务端后手动删除上述文件及 `uploads/` 目录即可。清理后重新启动服务端会自动重新生成证书并恢复初始状态。
-If you want to clear all data (e.g., reset to factory state), stop the server and manually delete the aforementioned files and the `uploads/` directory. Restarting the server after cleaning will regenerate certificates and restore the initial state.
 
 ## 常见问题
 ## FAQ
