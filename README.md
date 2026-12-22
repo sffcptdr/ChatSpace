@@ -145,6 +145,18 @@ Whether you run from source or compiled versions, all data is stored in the same
 
 - `server_data.json`: friends, password hashes, groups, and message history
 - `server_config.json`: listen IP, port, max message size, and max message count
+
+## 许可证
+## License
+
+本项目采用 GNU 通用公共许可证第 3 版（GPL-3.0-or-later）开源。
+This project is licensed under the GNU General Public License v3.0 (GPL-3.0-or-later).
+
+你可以自由使用、修改和分发本软件，但分发修改后的版本时必须同样以 GPL 协议开源，并保留版权与许可证声明。
+You may freely use, modify, and distribute this software, provided that any distributed modified versions are also licensed under the GPL and retain the copyright and license notices.
+
+完整许可证文本请查看项目根目录下的 `LICENSE` 文件。
+See the `LICENSE` file in the project root for the full license text.
 - `server_log.txt`: server runtime logs
 - `server_cert.pem` / `server_key.pem`: auto-generated HTTPS certificate and private key
 - `uploads/`: transferred files and metadata
