@@ -24,11 +24,11 @@ The server not only handles the underlying HTTPS/WSS encrypted communication and
 2. 全链路 HTTPS/WSS 加密：服务端首次启动自动生成自签名 TLS 证书（`server_cert.pem` / `server_key.pem`），管理台、WebSocket 通信及文件传输接口全部采用 HTTPS/WSS 协议。
 2. Full HTTPS/WSS Encryption: The server automatically generates self-signed TLS certificates (`server_cert.pem` / `server_key.pem`) on first launch. Admin console, WebSocket communication, and file transfer APIs all use HTTPS/WSS.
 
-3. 账号密码认证：登录需输入用户名与密码，首次登录自动绑定密码，密码经 SHA-256 哈希后持久化保存，后续登录严格校验。
-3. Username & Password Authentication: Login requires a username and password. The password is bound on first login, persisted as a SHA-256 hash, and strictly verified on subsequent logins.
+3. 账号密码认证：登录需输入用户名与密码；首次登录自动绑定密码，密码使用 PBKDF2 哈希后持久化保存，后续登录严格校验。
+3. Username & Password Authentication: Login requires a username and password. The password is bound on first login, stored as a PBKDF2 hash, and strictly verified on subsequent logins.
 
-4. 实时通信与文件传输：支持公共大厅群发消息、好友点对点私聊、群组聊天；支持发送和下载文件附件，客户端通过原生保存对话框将文件保存到本地。
-4. Real-time Communication & File Transfer: Supports public lobby broadcasts, one-on-one private chats, and group chats. Supports sending and downloading file attachments via a native save dialog.
+4. 实时通信与文件传输：支持公共大厅群发消息、好友点对点私聊、群组聊天；支持发送和下载文件附件，客户端通过浏览器下载流程将文件保存到本地。
+4. Real-time Communication & File Transfer: Supports public lobby broadcasts, one-on-one private chats, and group chats. Supports sending and downloading file attachments through the browser download flow.
 
 5. 完善的好友与群组系统：支持好友申请/同意/拒绝；支持创建群聊、邀请入群、退出群聊（群主退出自动转让、全员退出自动解散）；支持群公告、邀请/踢人权限、禁言/解禁、设管理员、转让群主以及管理员踢人申请审批。
 5. Complete Friend & Group System: Supports friend requests/accept/decline; creating groups, inviting members, leaving groups (automatic ownership transfer / auto-dissolution); supports group notices, invite/kick permissions, mute/unmute, set admin, transfer ownership, and admin kick-request approval.
@@ -39,14 +39,39 @@ The server not only handles the underlying HTTPS/WSS encrypted communication and
 7. 服务端管理台：内置实时在线用户列表、滚动系统日志、全服系统广播，以及网络监听地址、端口、最大消息大小、最多消息数的可视化配置。
 7. Server Admin Console: Includes a real-time online user list, scrolling system logs, system-wide broadcasts, and visual configuration for listen host, port, max message size, and max message count.
 
-8. 依赖自动安装：直接运行 Python 源码时，程序会自动检测 `aiohttp`、`pywebview`、`cryptography` 是否已安装，缺失时自动通过 pip 静默安装。
-8. Auto-Install Dependencies: When running from source, the program automatically checks for `aiohttp`, `pywebview`, and `cryptography`, and silently installs missing packages via pip.
+8. 依赖自动安装：直接运行 Python 源码时，程序会检测 `aiohttp`、`pywebview`、`cryptography`；缺失时尝试通过 pip 安装，并在失败时提示手动安装或回退镜像源。
+8. Auto-Install Dependencies: When running from source, the program checks `aiohttp`, `pywebview`, and `cryptography`; missing packages are installed via pip with mirror fallbacks and manual-install guidance on failure.
+
+9. 用户资料与修改密码：支持设置头像、个人资料、用户改密以及密码修改确认。
+9. Profiles and Password Changes: Supports avatars, profile settings, user password changes, and password-change confirmation.
+
+10. 离线消息与已读状态：支持离线消息暂存、上线补发、已读游标和未读数量提示。
+10. Offline Messages and Read Status: Supports queued offline messages, delivery after reconnect, read cursors, and unread counts.
+
+11. 消息增强：支持消息撤回、引用回复、历史消息搜索、图片预览和附件下载。
+11. Enhanced Messages: Supports recall, reply quoting, history search, image previews, and attachment downloads.
+
+12. 文件管理与配额：支持文件大小上限、用户存储配额、文件过期时间和孤立文件清理。
+12. File Management and Quotas: Supports file size limits, per-user storage quotas, upload expiration, and orphan cleanup.
+
+13. 管理员控制台增强：支持管理员登录、封禁与解封、踢下线、审计日志筛选、消息清理、广播和可视化配置。
+13. Enhanced Admin Console: Supports administrator login, bans/unbans, kicking users offline, audit log filtering, message cleanup, broadcasts, and visual configuration.
+
+14. 管理员密码管理：支持在管理台修改管理员密码；密码只保存 PBKDF2 哈希，待生效密码会在下次服务端启动后生效。
+14. Administrator Password Management: Supports changing the administrator password from the admin console. Passwords are stored as PBKDF2 hashes, and a pending password takes effect after restarting the server.
+
+15. 统一界面与启动选择：客户端和管理台采用统一的现代化样式；Windows 启动脚本可选择、保存并复用 Python 命令。
+15. Unified UI and Startup Selection: The client and admin console use a consistent modern style; Windows launch scripts can select, save, and reuse Python commands.
 
 ## 目录结构
 ## Project Structure
 
 ```
 ChatSpace/
+├── README.md
+├── .gitignore
+├── requirements.txt
+├── LICENSE
 ├── server/
 │   ├── server.py
 │   ├── server_log.txt
@@ -54,18 +79,18 @@ ChatSpace/
 │   ├── server_config.json
 │   ├── server_cert.pem
 │   ├── server_key.pem
+│   ├── audit_log.jsonl
 │   ├── uploads/
 │   └── web/
 │       ├── index.html
 │       ├── admin.js
 │       └── admin.css
-├── client/
-│   ├── client.py
-│   └── web/
-│       ├── index.html
-│       ├── app.js
-│       └── style.css
-└── requirements.txt
+└── client/
+    ├── client.py
+    └── web/
+        ├── index.html
+        ├── app.js
+        └── style.css
 ```
 
 ## 快速开始（源码运行）
