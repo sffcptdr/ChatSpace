@@ -12,6 +12,72 @@ body {
     color: #222;
 }
 
+.hidden {
+    display: none !important;
+}
+
+.hidden-view {
+    display: none !important;
+}
+
+.view {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+}
+
+#login-view {
+    align-items: center;
+    justify-content: center;
+    background: #f5f6f8;
+    display: flex;
+}
+
+.login-box {
+    width: 320px;
+    background: #fff;
+    padding: 28px 32px;
+    border-radius: 8px;
+    box-shadow: 0 2px 16px rgba(0, 0, 0, .08);
+}
+
+.login-box h1 {
+    font-size: 18px;
+    margin: 0 0 18px;
+}
+
+.login-box label {
+    display: block;
+    margin-bottom: 12px;
+    color: #555;
+}
+
+.login-box input {
+    display: block;
+    width: 100%;
+    margin-top: 4px;
+    padding: 7px 9px;
+    border: 1px solid #ccd;
+    border-radius: 4px;
+}
+
+.login-box button {
+    width: 100%;
+    padding: 9px;
+    background: #2d6cdf;
+    color: #fff;
+    border: 0;
+    border-radius: 4px;
+    cursor: pointer;
+}
+
+.error {
+    color: #c00;
+    margin-top: 10px;
+    font-size: 13px;
+}
+
 header {
     display: flex;
     justify-content: space-between;
@@ -34,6 +100,10 @@ header {
 #addr {
     color: #667;
     margin-left: 10px;
+}
+
+header .btn {
+    margin-left: 6px;
 }
 
 main {
@@ -77,6 +147,25 @@ section {
     display: flex;
     flex-direction: column;
     min-width: 0;
+}
+
+.section-bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding-right: 14px;
+    border-bottom: 1px solid #eee;
+}
+
+.filters {
+    display: flex;
+    gap: 6px;
+}
+
+.filters input {
+    padding: 4px 8px;
+    border: 1px solid #ccd;
+    border-radius: 4px;
 }
 
 #logs {
@@ -141,23 +230,25 @@ footer {
     left: 0;
     width: 100vw;
     height: 100vh;
-    background: rgba(0, 0, 0, 0.5);
+    background: rgba(0, 0, 0, .5);
     display: flex;
     align-items: center;
     justify-content: center;
     z-index: 1000;
 }
 
-.modal.hidden {
-    display: none;
-}
-
 .modal-content {
     background: #fff;
     padding: 20px;
     border-radius: 8px;
-    width: 320px;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+    width: 360px;
+    max-height: 85vh;
+    overflow-y: auto;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, .15);
+}
+
+.modal-content.wide {
+    width: 720px;
 }
 
 .modal-content h3 {
@@ -173,11 +264,12 @@ footer {
 
 .modal-content label {
     display: block;
-    margin-bottom: 12px;
-    font-size: 14px;
+    margin-bottom: 10px;
+    font-size: 13px;
 }
 
-.modal-content input {
+.modal-content input,
+.modal-content select {
     width: 100%;
     padding: 6px;
     margin-top: 4px;
@@ -199,7 +291,8 @@ footer {
     cursor: pointer;
 }
 
-#btn-save-config {
+#btn-save-config,
+#btn-do-clean {
     background: #2d6cdf;
     color: #fff;
 }
@@ -208,11 +301,253 @@ footer {
     background: #245cc0;
 }
 
-#btn-close-config {
+#btn-close-config,
+#btn-close-bans,
+#btn-close-audit,
+#btn-close-clean {
     background: #e0e0e0;
     color: #333;
 }
 
-#btn-close-config:hover {
-    background: #d0d0d0;
+.cfg-status {
+    font-size: 12px;
+    color: #a60;
+    min-height: 16px;
+    margin-top: 8px;
+}
+
+.ban-form {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 12px;
+}
+
+.ban-form input {
+    flex: 1;
+    min-width: 120px;
+    margin: 0;
+}
+
+.ban-form button {
+    padding: 6px 12px;
+    background: #d9534f;
+    color: #fff;
+    border: 0;
+    border-radius: 4px;
+    cursor: pointer;
+}
+
+.ban-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 8px;
+    border-bottom: 1px solid #eee;
+    gap: 8px;
+}
+
+#ban-list {
+    max-height: 300px;
+    overflow-y: auto;
+}
+
+#audit-lines {
+    max-height: 400px;
+    overflow-y: auto;
+    margin-top: 8px;
+    font-size: 12px;
+}
+
+.audit-line {
+    padding: 3px 0;
+    border-bottom: 1px solid #f0f0f0;
+    white-space: pre-wrap;
+}
+
+#audit-filter {
+    margin-top: 8px;
+}
+
+:root {
+    --accent: #4f46e5;
+    --accent-hover: #4338ca;
+    --surface: #ffffff;
+    --background: #f3f5f9;
+    --border: #dfe3ec;
+    --text: #1f2937;
+    --muted: #6b7280;
+    --danger: #dc2626;
+    --radius: 10px;
+}
+
+body {
+    background: var(--background);
+    color: var(--text);
+    font-family: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+}
+
+button,
+input,
+select {
+    font: inherit;
+}
+
+input,
+select {
+    outline: none;
+    transition: border-color .15s ease, box-shadow .15s ease;
+}
+
+input:focus,
+select:focus {
+    border-color: var(--accent) !important;
+    box-shadow: 0 0 0 3px rgba(79, 70, 229, .12);
+}
+
+button {
+    transition: background .15s ease, border-color .15s ease, transform .15s ease;
+}
+
+button:active {
+    transform: translateY(1px);
+}
+
+#login-view,
+.login-box,
+header,
+aside,
+section,
+footer,
+.modal-content {
+    background: var(--surface);
+}
+
+#login-view {
+    background: linear-gradient(145deg, #eef2ff, var(--background));
+}
+
+.login-box {
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    box-shadow: 0 18px 50px rgba(31, 41, 55, .12);
+}
+
+.login-box h1,
+.modal-content h3 {
+    color: var(--text);
+}
+
+.login-box input,
+.modal-content input,
+.modal-content select,
+.filters input,
+#bcast {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+}
+
+.login-box input,
+.modal-content input,
+.modal-content select {
+    min-height: 36px;
+}
+
+.login-box button,
+.btn,
+#send,
+.modal-actions button,
+.ban-form button {
+    border-radius: 8px;
+}
+
+.login-box button,
+#send,
+#btn-save-config,
+#btn-do-clean {
+    background: var(--accent);
+}
+
+.login-box button:hover,
+#send:hover,
+#btn-save-config:hover,
+#btn-do-clean:hover {
+    background: var(--accent-hover);
+}
+
+.btn {
+    border-color: var(--border);
+    color: var(--text);
+}
+
+.btn:hover {
+    background: #eef2ff;
+    border-color: #c7d2fe;
+}
+
+header {
+    min-height: 52px;
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--border);
+}
+
+aside {
+    background: #fafbff;
+    border-right: 1px solid var(--border);
+}
+
+section {
+    background: var(--surface);
+}
+
+#users li {
+    margin: 3px 8px;
+    border-radius: 8px;
+}
+
+#users li:hover {
+    background: #eef2ff;
+}
+
+.section-bar,
+footer,
+.modal-content {
+    border-color: var(--border);
+}
+
+footer {
+    background: #fafbff;
+}
+
+.modal {
+    background: rgba(15, 23, 42, .48);
+    backdrop-filter: blur(3px);
+}
+
+.modal-content {
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    box-shadow: 0 24px 70px rgba(15, 23, 42, .24);
+}
+
+.modal-actions {
+    border-top: 1px solid var(--border);
+    padding-top: 14px;
+}
+
+#btn-close-config,
+#btn-close-bans,
+#btn-close-audit,
+#btn-close-clean {
+    background: #f3f4f6;
+    border: 1px solid var(--border);
+}
+
+.cfg-status {
+    color: #b45309;
+}
+
+.ban-row,
+.audit-line {
+    border-color: #eef0f4;
 }

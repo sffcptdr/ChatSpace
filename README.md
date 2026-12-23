@@ -48,24 +48,24 @@ The server not only handles the underlying HTTPS/WSS encrypted communication and
 ```
 ChatSpace/
 ├── server/
-│   ├── server.py         # 服务端核心代码（HTTPS/WSS服务 + 管理台 + 文件上传下载） / Server core code (HTTPS/WSS service + admin console + file upload/download)
-│   ├── server_log.txt    # 运行时生成：记录服务端操作日志 / Generated at runtime: records server operation logs
-│   ├── server_data.json  # 运行时生成：保存好友、密码哈希、群组、历史消息 / Generated at runtime: stores friends, password hashes, groups, and message history
-│   ├── server_config.json# 运行时生成：保存监听地址、端口、消息大小与数量限制 / Generated at runtime: stores listen host, port, max message size, and max message count
-│   ├── server_cert.pem   # 运行时生成：HTTPS 自签名证书 / Generated at runtime: HTTPS self-signed certificate
-│   ├── server_key.pem    # 运行时生成：HTTPS 私钥 / Generated at runtime: HTTPS private key
-│   ├── uploads/          # 运行时生成：保存聊天传输的文件及元数据 / Generated at runtime: stores transferred files and metadata
-│   └── web/              # 服务端管理台的前端代码 / Server admin console frontend code
+│   ├── server.py
+│   ├── server_log.txt
+│   ├── server_data.json
+│   ├── server_config.json
+│   ├── server_cert.pem
+│   ├── server_key.pem
+│   ├── uploads/
+│   └── web/
 │       ├── index.html
 │       ├── admin.js
 │       └── admin.css
 ├── client/
-│   ├── client.py         # 客户端入口代码（本地代理 + pywebview 窗口） / Client entry code (local proxy + pywebview window)
-│   └── web/              # 客户端聊天界面的前端代码 / Client chat UI frontend code
+│   ├── client.py
+│   └── web/
 │       ├── index.html
 │       ├── app.js
 │       └── style.css
-└── requirements.txt      # Python 依赖清单 / Python dependency list
+└── requirements.txt
 ```
 
 ## 快速开始（源码运行）

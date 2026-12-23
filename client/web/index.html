@@ -38,10 +38,27 @@
                 <div id="group-notice-bar" class="hidden">
                     <span id="group-notice-text"></span>
                 </div>
+
+                <div id="search-panel" class="hidden">
+                    <input id="search-input" placeholder="搜索历史消息...">
+                    <button id="btn-do-search" type="button">搜索</button>
+                    <button id="btn-close-search" type="button">×</button>
+                    <div id="search-results"></div>
+                </div>
+
                 <div id="messages"></div>
+
+                <div id="reply-target" class="hidden">
+                    <span id="reply-target-text"></span>
+                    <button id="reply-cancel" type="button">×</button>
+                </div>
+
+                <div id="upload-progress" class="hidden"></div>
+
                 <form id="send-form">
-                    <button id="btn-file" type="button" title="发送文件">📎</button>
+                    <button id="btn-file" type="button" title="发送文件">附件</button>
                     <input id="file-input" type="file" class="hidden">
+                    <button id="btn-search" type="button" title="搜索">搜索</button>
                     <input id="msg-input" autocomplete="off" placeholder="输入消息，回车发送">
                     <button type="submit">发送</button>
                 </form>
@@ -54,7 +71,6 @@
             <div class="modal-header">
                 <h3>群信息</h3>
             </div>
-
             <div class="modal-body">
                 <div class="notice-edit-area">
                     <label style="font-weight: bold; margin-bottom: 5px; display: block;">群公告:</label>
@@ -63,7 +79,6 @@
                         <button id="btn-save-notice" type="button" style="padding: 5px 10px;">保存</button>
                     </div>
                 </div>
-
                 <div class="perm-settings" id="perm-settings-area">
                     <label>邀请权限:
                         <select id="perm-add">
@@ -80,12 +95,9 @@
                     </label>
                     <button id="btn-save-perm" type="button" style="padding: 4px 10px;">保存权限</button>
                 </div>
-
                 <div id="pending-kicks-area" class="hidden"></div>
-
                 <div id="member-list"></div>
             </div>
-
             <div class="modal-footer">
                 <button id="btn-close-group-modal" type="button" class="btn-secondary">关闭</button>
             </div>

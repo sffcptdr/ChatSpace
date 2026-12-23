@@ -3,50 +3,127 @@
 
 <head>
   <meta charset="utf-8">
-  <title>聊天室服务端</title>
+  <title>聊天室服务端管理台</title>
   <link rel="stylesheet" href="admin.css">
 </head>
 
 <body>
-  <header>
-    <div>
-      <span id="status" class="ok">状态: 运行中</span>
-      <span id="addr"></span>
-    </div>
-    <div>
-      <button id="btn-config" class="btn">设置</button>
-    </div>
-  </header>
-  <main>
-    <aside>
-      <h2>在线用户 (<span id="count">0</span>)</h2>
-      <ul id="users"></ul>
-    </aside>
-    <section>
-      <h2>服务端日志</h2>
-      <div id="logs"></div>
-    </section>
-  </main>
-  <footer>
-    <label>系统广播:</label>
-    <input id="bcast" placeholder="输入广播内容，回车发送">
-    <button id="send">发送</button>
-  </footer>
+  <div id="login-view" class="view hidden-view">
+    <form id="admin-login-form" class="login-box">
+      <h1>管理员登录</h1>
+      <label>用户名<input id="admin-user" autocomplete="off" value="admin"></label>
+      <label>密码<input id="admin-pass" type="password" autocomplete="off"></label>
+      <button type="submit">登 录</button>
+      <div id="admin-login-error" class="error"></div>
+    </form>
+  </div>
 
-  <div id="config-modal" class="modal hidden">
-    <div class="modal-content">
-      <h3>设置</h3>
-      <label>监听 IP:<input id="cfg-host" placeholder="0.0.0.0"></label>
-      <label>监听端口:<input id="cfg-port" type="number" placeholder="9999"></label>
-      <label>最大大小:<input id="cfg-max-size" type="number" placeholder="100000"></label>
-      <label>最多消息数:<input id="cfg-max-count" type="number" placeholder="500"></label>
-      <div class="modal-actions">
-        <button id="btn-save-config">保存</button>
-        <button id="btn-close-config">关闭</button>
+  <div id="main-view" class="view">
+    <header>
+      <div>
+        <span id="status" class="ok">状态: 运行中</span>
+        <span id="addr"></span>
+      </div>
+      <div>
+        <button id="btn-bans" class="btn">封禁管理</button>
+        <button id="btn-audit" class="btn">审计日志</button>
+        <button id="btn-clean" class="btn">清理消息</button>
+        <button id="btn-config" class="btn">设置</button>
+        <button id="btn-logout" class="btn">退出</button>
+      </div>
+    </header>
+    <main>
+      <aside>
+        <h2>在线用户 (<span id="count">0</span>)</h2>
+        <ul id="users"></ul>
+      </aside>
+      <section>
+        <div class="section-bar">
+          <h2>服务端日志</h2>
+          <div class="filters">
+            <input id="log-filter" placeholder="筛选关键字">
+            <button id="btn-export-logs" class="btn">导出</button>
+          </div>
+        </div>
+        <div id="logs"></div>
+      </section>
+    </main>
+    <footer>
+      <label>系统广播:</label>
+      <input id="bcast" placeholder="输入广播内容，回车发送">
+      <button id="send">发送</button>
+    </footer>
+
+    <div id="config-modal" class="modal hidden">
+      <div class="modal-content">
+        <h3>设置</h3>
+        <label>监听 IP:<input id="cfg-host" placeholder="0.0.0.0"></label>
+        <label>监听端口:<input id="cfg-port" type="number" placeholder="9999"></label>
+        <label>最大消息大小:<input id="cfg-max-size" type="number"></label>
+        <label>最多消息数:<input id="cfg-max-count" type="number"></label>
+        <label>单文件上限:<input id="cfg-max-upload" type="number"></label>
+        <label>单用户配额:<input id="cfg-quota" type="number"></label>
+        <hr>
+        <h4>修改管理员密码（下次启动生效）</h4>
+        <label>当前密码:<input id="admin-current-password" type="password" autocomplete="current-password"></label>
+        <label>新密码:<input id="admin-new-password" type="password" autocomplete="new-password"></label>
+        <label>确认新密码:<input id="admin-confirm-password" type="password" autocomplete="new-password"></label>
+        <div id="admin-password-status" class="cfg-status"></div>
+        <div id="cfg-status" class="cfg-status"></div>
+        <div class="modal-actions">
+          <button id="btn-save-config">保存</button>
+          <button id="btn-close-config">关闭</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="bans-modal" class="modal hidden">
+      <div class="modal-content">
+        <h3>封禁管理</h3>
+        <div class="ban-form">
+          <input id="ban-user" placeholder="用户名">
+          <input id="ban-reason" placeholder="原因">
+          <input id="ban-duration" type="number" placeholder="时长(秒，0=永久)" value="0">
+          <button id="btn-do-ban">封禁</button>
+        </div>
+        <div id="ban-list"></div>
+        <div class="modal-actions">
+          <button id="btn-close-bans">关闭</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="audit-modal" class="modal hidden">
+      <div class="modal-content wide">
+        <h3>审计日志</h3>
+        <input id="audit-filter" placeholder="筛选动作 (ban/kick/broadcast/...)">
+        <div id="audit-lines"></div>
+        <div class="modal-actions">
+          <button id="btn-close-audit">关闭</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="clean-modal" class="modal hidden">
+      <div class="modal-content">
+        <h3>清理历史消息</h3>
+        <p>删除指定时间之前的历史消息。0 表示全部。可指定 scope。</p>
+        <label>时间戳(秒):<input id="clean-before" type="number" value="0"></label>
+        <label>Scope:
+          <select id="clean-scope">
+            <option value="">全部</option>
+            <option value="public">public</option>
+            <option value="private">private</option>
+            <option value="group">group</option>
+          </select>
+        </label>
+        <div class="modal-actions">
+          <button id="btn-do-clean">执行清理</button>
+          <button id="btn-close-clean">关闭</button>
+        </div>
       </div>
     </div>
   </div>
-
   <script src="admin.js"></script>
 </body>
 
